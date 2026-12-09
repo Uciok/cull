@@ -23,9 +23,10 @@ Photos never leave the machine and originals are never modified.
 ## How it works
 
 1. **Preview** — the camera-embedded JPEG is pulled from the ARW (no RAW decode).
-2. **Quality** — Laplacian-variance sharpness (on the largest face, else the sharpest tile of a
-   3×3 grid) and clipped highlights / crushed shadows.
-3. **Faces & eyes** — MediaPipe Face Landmarker + Eye Aspect Ratio.
+2. **Quality** — Laplacian-variance sharpness (sharpest tile of a 3×3 grid, so a sharp subject
+   on a blurred background still counts as sharp) and clipped highlights / crushed shadows.
+3. **Faces & eyes** — OpenCV YuNet finds faces (small ones too), MediaPipe blink blendshapes
+   on each face crop decide whether the eyes are closed. Face sharpness is reported.
 4. **Bursts** — frames within 2 s with similar perceptual hashes form a series; the best frame
    (open eyes first, then sharpness) is kept, the rest become `maybe`.
 5. **Decision** — thresholds from `config.example.toml`; every triggered rule is listed.
@@ -35,7 +36,7 @@ Photos never leave the machine and originals are never modified.
 ```bash
 brew install exiftool        # or: apt install libimage-exiftool-perl
 uv sync
-make models                  # one-time download of the MediaPipe face model
+make models                  # one-time download of the face models (YuNet + MediaPipe)
 ```
 
 ## Usage
