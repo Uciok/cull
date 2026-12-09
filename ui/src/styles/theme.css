@@ -1,0 +1,26 @@
+/* Dark, Lightroom-like base. Label colours follow Lightroom: red = keep, yellow = maybe. */
+:root {
+  --bg: #1b1c1f;
+  --panel: #232529;
+  --panel-2: #2b2e33;
+  --line: #3a3e45;
+  --text: #d6d9de;
+  --muted: #8b919b;
+  --keep: #e0453a;
+  --maybe: #e2c23a;
+  --reject: #6b7079;
+  --accent: #7aa2f7;
+  color-scheme: dark;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}

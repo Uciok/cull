@@ -1,4 +1,4 @@
-.PHONY: install test test-db lint fmt models up down logs ps
+.PHONY: install test test-db lint fmt models up down logs ps ui-install ui-dev ui-test
 
 FACE_MODEL_URL := https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 YUNET_URL := https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
@@ -56,3 +56,17 @@ logs:
 
 ps:
 	$(COMPOSE) ps -a
+
+# --- ui (Vue) ----------------------------------------------------------------------------------
+# Runs on Node 22 LTS via npx, whatever Node the machine has (the toolchain needs >=22.18).
+
+NODE22 := npx -y -p node@22 --
+
+ui-install:
+	cd ui && $(NODE22) npm ci
+
+ui-dev:
+	cd ui && $(NODE22) npm run dev
+
+ui-test:
+	cd ui && $(NODE22) npm run check && $(NODE22) npm run type-check && $(NODE22) npm test
