@@ -144,3 +144,13 @@ def test_healthz(env: Env) -> None:
     assert env.client.get("/healthz").status_code == 200
     env.deps.redis_ping = lambda: False
     assert env.client.get("/healthz").status_code == 503
+
+
+def test_override_survives_nfd_vs_nfc_folder_names(env: Env) -> None:
+    import unicodedata
+
+    nfc = "Łódź ślub"
+    _, first = env.job(["ó.ARW"], folder=unicodedata.normalize("NFD", nfc))
+    env.client.patch(f"/photos/{first[0]}", json={"manual_label": "reject"})
+    _, second = env.job(["ó.ARW"], folder=nfc)
+    assert env.client.get(f"/photos/{second[0]}").json()["label"] == "reject"

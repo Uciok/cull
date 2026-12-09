@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import posixpath
+import unicodedata
 from pathlib import Path, PurePosixPath
 
 
@@ -28,5 +29,9 @@ def resolve_job_path(root: Path, rel: str) -> Path:
 
 
 def photo_key(job_path: str, rel_path: str) -> str:
-    """Stable id of a file across jobs: its POSIX path relative to the photos root."""
-    return posixpath.normpath(posixpath.join(job_path, rel_path))
+    """Stable id of a file across jobs: its POSIX path relative to the photos root, in NFC.
+
+    macOS often stores Polish letters decomposed (NFD: o + combining acute) while typed input is
+    composed (NFC); both open the same file, so the key must not depend on the form.
+    """
+    return unicodedata.normalize("NFC", posixpath.normpath(posixpath.join(job_path, rel_path)))

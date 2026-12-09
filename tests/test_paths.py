@@ -39,3 +39,15 @@ def test_photo_key_normalizes() -> None:
     assert photo_key("Wesele Ania i Łukasz/", "./a/DSC 0001.ARW") == (
         "Wesele Ania i Łukasz/a/DSC 0001.ARW"
     )
+
+
+def test_photo_key_is_unicode_normalized() -> None:
+    import unicodedata
+
+    nfc = "Łódź ślub"
+    nfd = unicodedata.normalize("NFD", nfc)
+    assert nfd != nfc  # ó and ś decompose, Ł does not
+    assert photo_key(nfd, unicodedata.normalize("NFD", "zdjęcie.ARW")) == photo_key(
+        nfc, "zdjęcie.ARW"
+    )
+    assert photo_key(nfd, "a.ARW") == unicodedata.normalize("NFC", photo_key(nfd, "a.ARW"))
