@@ -84,7 +84,9 @@ const setLabel = (label: Label | 'all') =>
 .bar {
   display: flex;
   align-items: center;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  white-space: nowrap;
   padding: 10px 16px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
@@ -99,12 +101,15 @@ h1 {
   font-size: var(--step-1);
   font-weight: 600;
   margin: 0;
+  min-width: 6ch;
+  flex: 0 1 auto;
   max-width: 28ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .labels {
+  flex: none;
   display: flex;
   gap: 4px;
 }
@@ -136,6 +141,7 @@ select {
   padding: 3px 6px;
 }
 .mine {
+  flex: none;
   display: flex;
   gap: 6px;
   align-items: center;
@@ -143,6 +149,7 @@ select {
 }
 .position {
   margin-left: auto;
+  flex: none;
   color: var(--muted);
 }
 .saving {
@@ -150,6 +157,7 @@ select {
   font-size: var(--step--1);
 }
 .export {
+  flex: none;
   background: var(--text);
   color: var(--surround);
   border: 0;
