@@ -1,0 +1,28 @@
+# cull configuration. Copy to config.toml and calibrate on your own photos.
+# Every key is optional; missing keys use the defaults shown here.
+
+[thresholds]
+# Variance of the Laplacian, measured on the preview resized to a 1600 px long edge.
+sharpness_reject = 40.0   # below -> reject
+sharpness_maybe = 100.0   # below -> maybe
+# Fractions of the frame (0..1).
+highlights_reject = 0.05  # share of pixels >= 250 above which the shot is blown out
+shadows_reject = 0.30     # share of pixels <= 5 above which the shot is crushed
+# Eye Aspect Ratio below which an eye counts as closed.
+ear_closed = 0.20
+
+[series]
+max_gap_seconds = 2.0     # max time between consecutive frames of one burst
+phash_max_distance = 10   # max Hamming distance of perceptual hashes within a burst
+
+# Lightroom Classic mapping. Labels must match your color label set ("Red", "Yellow", ...).
+[xmp.keep]
+label = "Red"
+rating = 3
+
+[xmp.maybe]
+label = "Yellow"
+rating = 2
+
+[xmp.reject]
+rating = 1
