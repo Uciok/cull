@@ -24,3 +24,6 @@ __pycache__/
 # Local tooling scratch
 .superpowers/
 Selekcja.md
+
+# Claude Code personal overrides
+.claude/settings.local.json
