@@ -1,19 +1,31 @@
-/* Dark, Lightroom-like base. Label colours follow Lightroom: red = keep, yellow = maybe. */
+/*
+ * Neutral grey surround, as in Lightroom: photos are judged on a colourless mid-dark grey,
+ * because tinted or pure-black backgrounds skew how contrast and colour read.
+ * Label colours follow Lightroom: red = keep, yellow = maybe; reject is grey.
+ */
 :root {
-  --bg: #1b1c1f;
-  --panel: #232529;
-  --panel-2: #2b2e33;
-  --line: #3a3e45;
-  --text: #d6d9de;
-  --muted: #8b919b;
-  --keep: #e0453a;
-  --maybe: #e2c23a;
-  --reject: #6b7079;
-  --accent: #7aa2f7;
+  --surround: #262626;
+  --panel: #303030;
+  --panel-raised: #3a3a3a;
+  --line: #474747;
+  --text: #e6e6e6;
+  --muted: #a0a0a0;
+  --keep: #d9362b;
+  --maybe: #e8c43a;
+  --reject: #707070;
+  --focus: #f2f2f2;
+
+  --step--1: 12px;
+  --step-0: 14px;
+  --step-1: 17px;
+  --step-2: 22px;
+  --step-3: 34px;
+
   color-scheme: dark;
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  font-size: 14px;
-  background: var(--bg);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: var(--step-0);
+  line-height: 1.45;
+  background: var(--surround);
   color: var(--text);
 }
 
@@ -23,4 +35,39 @@
 
 body {
   margin: 0;
+}
+
+button,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.label-keep {
+  --label: var(--keep);
+}
+.label-maybe {
+  --label: var(--maybe);
+}
+.label-reject {
+  --label: var(--reject);
+}
+.label-none {
+  --label: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
 }
