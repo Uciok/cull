@@ -21,6 +21,9 @@ class Metrics:
     shadows: float  # fraction of near-black pixels, 0..1
     faces: int
     eyes_closed: int
+    # Laplacian variance on the largest face. Reported only: skin is naturally smooth, so it
+    # needs its own thresholds, which must be calibrated on a real culled event first.
+    face_sharpness: float | None = None
 
 
 @dataclass(frozen=True)

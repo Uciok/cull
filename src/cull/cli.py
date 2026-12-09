@@ -10,13 +10,13 @@ from pathlib import Path
 
 from cull.config import XmpStyle, load_config
 from cull.exif import ExifToolMissing, read_exif
-from cull.faces import FaceDetector
+from cull.faces import LANDMARKER_FILE, YUNET_FILE, FaceDetector
 from cull.models import Label, PhotoResult
 from cull.pipeline import discover, run
 from cull.report import summary, write_csv, write_json
 from cull.xmp import WriteStatus, render_xmp, sidecar_path, write_xmp
 
-DEFAULT_MODEL = Path("models/face_landmarker.task")
+DEFAULT_MODELS = Path("models")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -24,7 +24,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("path", type=Path, help="folder with ARW/JPG files (never modified)")
     p.add_argument("--out", type=Path, help="output folder (default: <path>-cull next to it)")
     p.add_argument("--config", type=Path, help="TOML config (see config.example.toml)")
-    p.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="MediaPipe face model")
+    p.add_argument(
+        "--models",
+        type=Path,
+        default=DEFAULT_MODELS,
+        help="folder with the face models (make models)",
+    )
     p.add_argument(
         "--sidecars",
         action="store_true",
@@ -63,9 +68,12 @@ def main(argv: list[str] | None = None) -> int:
     out: Path = (args.out or root.parent / f"{root.name}-cull").resolve()
     cfg = load_config(args.config)
 
-    if not args.no_faces and not args.model.exists():
-        print(f"error: face model not found at {args.model}; run: make models", file=sys.stderr)
-        return 2
+    if not args.no_faces:
+        missing = [n for n in (YUNET_FILE, LANDMARKER_FILE) if not (args.models / n).exists()]
+        if missing:
+            print(f"error: missing {', '.join(missing)} in {args.models}; run: make models",
+                  file=sys.stderr)  # fmt: skip
+            return 2
 
     # Fail before a long analysis, not after it.
     try:
@@ -81,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
-    detector_ctx = nullcontext(None) if args.no_faces else FaceDetector(args.model)
+    detector_ctx = nullcontext(None) if args.no_faces else FaceDetector(args.models)
     with detector_ctx as detector:
         results = run(root, files, exif, cfg, detector, progress=_progress)
 

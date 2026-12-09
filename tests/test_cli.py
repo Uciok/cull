@@ -66,7 +66,7 @@ def test_cli_missing_model_exits_2(
     event: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(cli, "read_exif", _fake_exif)
-    code = cli.main([str(event), "--model", str(tmp_path / "nope.task")])
+    code = cli.main([str(event), "--models", str(tmp_path / "nope")])
     assert code == 2
     assert "make models" in capsys.readouterr().err
 

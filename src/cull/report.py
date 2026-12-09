@@ -13,7 +13,7 @@ from cull.models import Label, PhotoResult
 
 CSV_COLUMNS = [
     "path", "label", "reasons", "sharpness", "highlights", "shadows",
-    "faces", "eyes_closed", "series_id", "best_in_series", "error",
+    "faces", "eyes_closed", "face_sharpness", "series_id", "best_in_series", "error",
 ]  # fmt: skip
 
 
@@ -52,7 +52,7 @@ def write_csv(results: list[PhotoResult], path: Path) -> None:
                     "path": str(r.path),
                     "label": r.decision.label.value,
                     "reasons": "; ".join(r.decision.reasons),
-                    **{k: m.get(k, "") for k in CSV_COLUMNS[3:8]},
+                    **{k: m.get(k, "") for k in CSV_COLUMNS[3:9]},
                     "series_id": "" if r.series_id is None else r.series_id,
                     "best_in_series": r.best_in_series,
                     "error": r.error or "",

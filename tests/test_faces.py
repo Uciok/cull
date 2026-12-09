@@ -3,42 +3,37 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from cull.faces import Face, FaceDetector, ear
+from cull.faces import Face, FaceDetector, face_crop
 
-MODEL = Path(__file__).resolve().parents[1] / "models" / "face_landmarker.task"
+MODELS = Path(__file__).resolve().parents[1] / "models"
+HAVE_MODELS = (MODELS / "face_landmarker.task").exists() and (
+    MODELS / "face_detection_yunet_2023mar.onnx"
+).exists()
 
-
-def eye(width: float, height: float) -> np.ndarray:
-    """Six eye landmarks p1..p6 in MediaPipe order: corner, top, top, corner, bottom, bottom."""
-    half = height / 2
-    return np.array(
-        [
-            [0, 0],
-            [width / 3, -half],
-            [2 * width / 3, -half],
-            [width, 0],
-            [2 * width / 3, half],
-            [width / 3, half],
-        ],
-        dtype=float,
-    )
+BBOX = (10, 10, 50, 60)
 
 
-def test_ear_open_eye() -> None:
-    assert ear(eye(30, 12)) == pytest.approx(0.4)
+def test_closed_when_both_eyes_blink() -> None:
+    assert Face(BBOX, 0.9, 0.8, 0.7).closed(0.6)
 
 
-def test_ear_closed_eye() -> None:
-    assert ear(eye(30, 2)) < 0.2
+def test_open_when_one_eye_open() -> None:
+    assert not Face(BBOX, 0.9, 0.8, 0.3).closed(0.6)
 
 
-def test_face_closed_requires_both_eyes() -> None:
-    bbox = (0, 0, 10, 10)
-    assert Face(bbox, 0.1, 0.1).closed(0.2)
-    assert not Face(bbox, 0.1, 0.3).closed(0.2)
+def test_unknown_blink_is_not_closed() -> None:
+    """A face too small for landmarks must never count as closed-eyed."""
+    assert not Face(BBOX, 0.9, None, None).closed(0.6)
 
 
-@pytest.mark.skipif(not MODEL.exists(), reason="run `make models` first")
+def test_face_crop_is_square_with_margin_and_clamped() -> None:
+    img = np.zeros((100, 200, 3), np.uint8)
+    crop = face_crop(img, (0, 0, 40, 40), margin=1.6)
+    # 64 px square centred on (20, 20) is clamped at the top-left corner
+    assert crop.shape == (52, 52, 3)
+
+
+@pytest.mark.skipif(not HAVE_MODELS, reason="run `make models` first")
 def test_detector_no_faces_on_texture(sharp_img: np.ndarray) -> None:
-    with FaceDetector(MODEL) as detector:
+    with FaceDetector(MODELS) as detector:
         assert detector.detect(sharp_img) == []

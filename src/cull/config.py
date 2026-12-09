@@ -12,11 +12,12 @@ from cull.models import Label
 
 @dataclass(frozen=True)
 class Thresholds:
-    sharpness_reject: float = 40.0
-    sharpness_maybe: float = 100.0
+    # Provisional: sharp low-light portraits measured 37-69, a simulated missed focus ~2.
+    sharpness_reject: float = 10.0
+    sharpness_maybe: float = 25.0
     highlights_reject: float = 0.05
     shadows_reject: float = 0.30
-    ear_closed: float = 0.20
+    blink_closed: float = 0.6  # MediaPipe eyeBlink score above which an eye counts as closed
 
 
 @dataclass(frozen=True)

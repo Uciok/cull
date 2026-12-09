@@ -2,7 +2,8 @@ from cull.config import Thresholds
 from cull.decide import decide
 from cull.models import Label, Metrics
 
-T = Thresholds()
+# Explicit values so the rules are tested independently of the shipped defaults.
+T = Thresholds(sharpness_reject=40.0, sharpness_maybe=100.0)
 
 
 def m(

@@ -6,6 +6,7 @@ import numpy as np
 
 from cull.config import Config
 from cull.exif import ExifInfo
+from cull.faces import Face
 from cull.models import Label
 from cull.pipeline import discover, run
 
@@ -61,3 +62,41 @@ def test_discover_prefers_raw_over_same_stem_jpg(tmp_path: Path) -> None:
     solo = _touch(tmp_path / "DSC0002.jpg")
     other_dir = _touch(tmp_path / "sub" / "DSC0001.jpg")
     assert discover(tmp_path, exclude=None) == [raw, solo, other_dir]
+
+
+class FakeDetector:
+    def __init__(self, faces: list[Face]) -> None:
+        self.faces = faces
+
+    def detect(self, bgr: np.ndarray) -> list[Face]:
+        return self.faces
+
+
+def test_decision_uses_frame_sharpness_and_reports_face_sharpness(
+    tmp_path: Path, bokeh_img: np.ndarray
+) -> None:
+    """Face crops are naturally smooth; until face thresholds are calibrated they only inform."""
+    path = tmp_path / "p.jpg"
+    cv2.imwrite(str(path), bokeh_img)
+    blurry_corner = Face((0, 0, 300, 300), 0.95, 0.1, 0.1)
+
+    [r] = run(tmp_path, [path], {path: ExifInfo(None, 1)}, Config(),
+              FakeDetector([blurry_corner]))  # type: ignore[arg-type]  # fmt: skip
+
+    assert r.metrics is not None
+    assert r.metrics.face_sharpness is not None
+    assert r.metrics.sharpness > 10 * r.metrics.face_sharpness
+    assert r.decision.label is Label.KEEP
+
+
+def test_closed_eyes_counted_with_blink_threshold(tmp_path: Path, sharp_img: np.ndarray) -> None:
+    path = tmp_path / "p.jpg"
+    cv2.imwrite(str(path), sharp_img)
+    faces = [Face((0, 0, 300, 300), 0.9, 0.9, 0.8), Face((400, 0, 300, 300), 0.9, 0.1, 0.2)]
+
+    [r] = run(tmp_path, [path], {path: ExifInfo(None, 1)}, Config(),
+              FakeDetector(faces))  # type: ignore[arg-type]  # fmt: skip
+
+    assert r.metrics is not None
+    assert (r.metrics.faces, r.metrics.eyes_closed) == (2, 1)
+    assert r.decision.reasons == ("eyes closed 1/2",)

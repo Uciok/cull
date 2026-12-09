@@ -11,7 +11,7 @@ def _result() -> PhotoResult:
     return PhotoResult(
         path=Path("/ev/DSC1.ARW"),
         captured_at=datetime(2026, 5, 1, 12, 0, 0, 450000),
-        metrics=Metrics(12.3, 0.01, 0.0, 2, 1),
+        metrics=Metrics(12.3, 0.01, 0.0, 2, 1, face_sharpness=4.5),
         phash="00ff00ff00ff00ff",
         series_id=3,
         best_in_series=False,
@@ -38,9 +38,10 @@ def test_csv_reasons_joined(tmp_path: Path) -> None:
     rows = list(csv.DictReader(out.open()))
     assert rows[0]["reasons"] == "sharpness 12.3 < 40.0; eyes closed 1/2"
     assert rows[0]["eyes_closed"] == "1"
+    assert rows[0]["face_sharpness"] == "4.5"
     assert list(rows[0]) == [
         "path", "label", "reasons", "sharpness", "highlights", "shadows",
-        "faces", "eyes_closed", "series_id", "best_in_series", "error",
+        "faces", "eyes_closed", "face_sharpness", "series_id", "best_in_series", "error",
     ]  # fmt: skip
 
 

@@ -52,12 +52,14 @@ def analyze(img: np.ndarray, cfg: Config, detector: FaceDetector | None) -> tupl
     scale = gray.shape[1] / img.shape[1]
     faces = detector.detect(img) if detector else []
     highlights, shadows = exposure(gray)
+    roi = _face_roi(faces, scale)
     metrics = Metrics(
-        sharpness=sharpness(gray, _face_roi(faces, scale)),
+        sharpness=sharpness(gray),
         highlights=highlights,
         shadows=shadows,
         faces=len(faces),
-        eyes_closed=sum(f.closed(cfg.thresholds.ear_closed) for f in faces),
+        eyes_closed=sum(f.closed(cfg.thresholds.blink_closed) for f in faces),
+        face_sharpness=sharpness(gray, roi) if roi is not None else None,
     )
     return metrics, phash(img)
 
