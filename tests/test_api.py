@@ -154,3 +154,52 @@ def test_override_survives_nfd_vs_nfc_folder_names(env: Env) -> None:
     env.client.patch(f"/photos/{first[0]}", json={"manual_label": "reject"})
     _, second = env.job(["ó.ARW"], folder=nfc)
     assert env.client.get(f"/photos/{second[0]}").json()["label"] == "reject"
+
+
+def _touch(p: Path) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b"")
+
+
+def test_folders_lists_subfolders_with_recursive_counts(env: Env) -> None:
+    _touch(env.root / "A" / "x.ARW")
+    _touch(env.root / "A" / "x.JPG")  # RAW+JPG pair counts once
+    _touch(env.root / "A" / "sub" / "y.jpg")
+    _touch(env.root / ".hidden" / "z.jpg")
+    (env.root / "B").mkdir()
+    r = env.client.get("/folders").json()
+    assert r == {
+        "path": "",
+        "folders": [
+            {"name": "A", "path": "A", "photos": 2},
+            {"name": "B", "path": "B", "photos": 0},
+        ],
+    }
+
+
+def test_folders_nested_and_validation(env: Env) -> None:
+    _touch(env.root / "A" / "sub" / "y.jpg")
+    r = env.client.get("/folders", params={"path": "A"}).json()
+    assert r == {"path": "A", "folders": [{"name": "sub", "path": "A/sub", "photos": 1}]}
+    assert env.client.get("/folders", params={"path": "../x"}).status_code == 400
+    assert env.client.get("/folders", params={"path": "nope"}).status_code == 404
+
+
+def test_photos_order_captured(env: Env) -> None:
+    from datetime import datetime
+
+    from cull.exif import ExifInfo
+
+    folder = env.root / FOLDER
+    folder.mkdir()
+    files = [folder / n for n in ("a.jpg", "b.jpg", "c.jpg")]
+    exif = {
+        files[0]: ExifInfo(datetime(2026, 5, 1, 12, 0, 2), 1),
+        files[1]: ExifInfo(datetime(2026, 5, 1, 12, 0, 1), 1),
+        files[2]: ExifInfo(None, 1),
+    }
+    with env.sessions() as s:
+        job_id = create_job(s, FOLDER, Config())
+        register_photos(s, job_id, folder, files, exif)
+    r = env.client.get("/photos", params={"job_id": str(job_id), "order": "captured"}).json()
+    assert [p["rel_path"] for p in r] == ["b.jpg", "a.jpg", "c.jpg"]

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from pathlib import Path
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query, Response, status
@@ -11,6 +12,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from cull.api.schemas import (
+    FolderList,
+    FolderOut,
     JobCreate,
     JobCreated,
     JobDetail,
@@ -25,6 +28,7 @@ from cull.deps import Deps
 from cull.jobs import create_job, effective_label
 from cull.models import Label
 from cull.paths import InvalidJobPath, JobFolderNotFound, resolve_job_path
+from cull.pipeline import discover
 from cull.worker.actors import prepare_job
 
 MAX_PAGE = 500
@@ -76,18 +80,47 @@ def _job_out(job: Job) -> dict[str, Any]:
     return {k: getattr(job, k) for k in JobOut.model_fields}
 
 
+def _resolve_or_http(root: Path, rel: str) -> Path:
+    try:
+        return resolve_job_path(root, rel)
+    except InvalidJobPath as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
+    except JobFolderNotFound as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+
+
+def list_folders(root: Path, rel: str) -> FolderList:
+    """Subfolders of `rel` (the root itself when empty), with recursive photo counts."""
+    base = root.resolve()
+    folder = base if rel == "" else _resolve_or_http(root, rel)
+    subdirs = sorted(
+        (d for d in folder.iterdir() if d.is_dir() and not d.name.startswith(".")),
+        key=lambda d: d.name,
+    )
+    return FolderList(
+        path=folder.relative_to(base).as_posix() if folder != base else "",
+        folders=[
+            FolderOut(
+                name=d.name,
+                path=d.relative_to(base).as_posix(),
+                photos=len(discover(d, exclude=None)),
+            )
+            for d in subdirs
+        ],
+    )
+
+
 def create_app(deps: Deps, cfg: Config) -> FastAPI:
     app = FastAPI(title="cull", description="Local photo culling: jobs, photos, decisions.")
+
+    @app.get("/folders")
+    def get_folders(path: str = "") -> FolderList:
+        return list_folders(deps.settings.photos_root, path)
 
     @app.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
     def post_job(body: JobCreate) -> JobCreated:
         root = deps.settings.photos_root
-        try:
-            folder = resolve_job_path(root, body.path)
-        except InvalidJobPath as e:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
-        except JobFolderNotFound as e:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+        folder = _resolve_or_http(root, body.path)
         with deps.sessions() as s:
             job_id = create_job(s, folder.relative_to(root.resolve()).as_posix(), cfg)
         prepare_job.send(str(job_id))
@@ -122,13 +155,17 @@ def create_app(deps: Deps, cfg: Config) -> FastAPI:
         label: Label | None = None,
         limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100,
         offset: Annotated[int, Query(ge=0)] = 0,
+        order: Literal["path", "captured"] = "path",
     ) -> list[PhotoOut]:
         q = _photos_query()
         if job_id is not None:
             q = q.where(Photo.job_id == job_id)
         if label is not None:
             q = q.where(_label_expr == label.value)
-        q = q.order_by(Photo.rel_path, Photo.id).limit(limit).offset(offset)
+        keys = [Photo.rel_path, Photo.id]
+        if order == "captured":  # time order; photos without EXIF time go last, by path
+            keys.insert(0, Photo.captured_at.asc().nulls_last())  # type: ignore[arg-type]
+        q = q.order_by(*keys).limit(limit).offset(offset)
         with deps.sessions() as s:
             return [_photo_out(p, o) for p, o in s.execute(q)]
 

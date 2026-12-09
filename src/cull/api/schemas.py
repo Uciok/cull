@@ -58,3 +58,14 @@ class PhotoOut(BaseModel):
 
 class PhotoPatch(BaseModel):
     manual_label: Label | None
+
+
+class FolderOut(BaseModel):
+    name: str
+    path: str  # relative to the photos root; usable as POST /jobs {"path": ...}
+    photos: int  # what a job on this folder would analyse (recursive, RAW+JPG pair = 1)
+
+
+class FolderList(BaseModel):
+    path: str
+    folders: list[FolderOut]
