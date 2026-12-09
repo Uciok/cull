@@ -12,7 +12,7 @@ Photos never leave the machine and originals are never modified.
 
 | Milestone | State |
 |---|---|
-| M1 — CLI MVP (`cull ./folder` → JSON/CSV + XMP) | ✅ |
+| M1 — CLI MVP (`cull ./folder` → JSON/CSV + XMP) | ✅ code · ⏳ calibration on a real event |
 | M2 — API + queue + workers (docker compose) | planned |
 | M3 — Vue review UI | planned |
 | M4 — Prometheus / Grafana / Loki | planned |
@@ -51,8 +51,11 @@ Outputs: `report.json`, `report.csv`, and `xmp/` (mirrors the input tree).
 ### Lightroom Classic
 
 Default mapping (configurable): keep → **Red** label + ★★★, maybe → **Yellow** + ★★,
-reject → ★. With `--sidecars`, select the photos in Library and run
-*Metadata → Read Metadata from Files*. Existing `.xmp` files are never touched.
+reject → ★. With `--sidecars`, run `cull` **before importing** the folder into Lightroom:
+the sidecars are picked up on import. Existing `.xmp` files are never touched.
+
+> ⚠️ *Metadata → Read Metadata from Files* on photos already in the catalog replaces their
+> catalog metadata with the sidecar's content. Only use it on photos you have not edited yet.
 
 ## Development
 

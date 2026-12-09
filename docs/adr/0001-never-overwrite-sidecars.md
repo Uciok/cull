@@ -9,7 +9,8 @@ promise is that the user's originals and their edits are never at risk.
 
 ## Decision
 - By default sidecars go to `<out>/xmp/`, mirroring the input tree. Nothing is written into the
-  photo folder.
+  photo folder. That folder belongs to the tool, so re-runs (e.g. after recalibrating
+  thresholds) overwrite it.
 - With `--sidecars`, `.xmp` files are written next to the photos, but only with exclusive-create
   (`open(path, "x")`). An existing file is left alone and counted as `skipped_exists`.
 - Unreadable photos get no sidecar at all.
