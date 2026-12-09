@@ -22,3 +22,11 @@ Roadmap and decisions: `docs/adr/`, milestone plans in `docs/superpowers/plans/`
 - `make test` — pytest
 - `make lint` — ruff + ruff format --check + mypy (strict)
 - `make models` — download the face models, YuNet + MediaPipe (once)
+- `make test-db` — throwaway Postgres; tests need `CULL_TEST_DATABASE_URL` (it prints it)
+- `make up` / `down` / `logs` / `ps` — docker compose stack (`deploy/compose/compose.yaml`)
+
+## Services (M2)
+- `cull.api` (FastAPI) and `cull.worker` (Dramatiq) share the core; one image (ADR 0007).
+- Schema changes only via Alembic (`migrations/`); never create tables by hand.
+- Series/decision logic lives once, in `cull.pipeline.finalize`; the worker must reuse it.
+- Photos mounted read-only at `/photos`; only the api port is published, on 127.0.0.1.
