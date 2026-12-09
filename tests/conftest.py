@@ -44,5 +44,19 @@ def overexposed_img() -> np.ndarray:
 
 
 @pytest.fixture
+def scene_img() -> np.ndarray:
+    """Large shapes plus fine grain: stable perceptual hash, like a real frame of a burst.
+
+    Pure noise textures are pathological for pHash (DCT terms sit near the median and flip).
+    """
+    img = np.zeros((H, W, 3), np.uint8)
+    img[:] = (90, 120, 150)
+    cv2.circle(img, (800, 700), 350, (20, 200, 240), -1)
+    cv2.rectangle(img, (1500, 300), (2100, 1300), (200, 60, 30), -1)
+    grain = np.random.default_rng(1).integers(-40, 40, (H, W, 1)).astype(np.int16)
+    return np.clip(img.astype(np.int16) + grain, 0, 255).astype(np.uint8)
+
+
+@pytest.fixture
 def dark_img() -> np.ndarray:
     return np.full((H, W, 3), 2, dtype=np.uint8)

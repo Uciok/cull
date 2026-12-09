@@ -1,0 +1,104 @@
+"""Compose preview -> metrics -> series -> decision for a folder of photos."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+
+from cull.config import Config
+from cull.decide import decide
+from cull.exif import ExifInfo
+from cull.faces import Face, FaceDetector
+from cull.models import Decision, Label, Metrics, PhotoResult
+from cull.preview import JPG_EXT, RAW_EXT, load_preview
+from cull.quality import exposure, normalize, sharpness
+from cull.series import Shot, best, group, phash
+
+MIN_ROI = 16  # px; smaller faces are too tiny to judge sharpness on, use the tile grid instead
+
+
+def discover(root: Path, exclude: Path | None) -> list[Path]:
+    """All supported photos under root (case-insensitive), skipping hidden files and `exclude`."""
+    exts = RAW_EXT | JPG_EXT
+    excluded = exclude.resolve() if exclude else None
+    found = []
+    for p in root.rglob("*"):
+        rel = p.relative_to(root)
+        if any(part.startswith(".") for part in rel.parts):
+            continue
+        if excluded and p.resolve().is_relative_to(excluded):
+            continue
+        if p.is_file() and p.suffix.lower() in exts:
+            found.append(p)
+    return sorted(found)
+
+
+def _face_roi(faces: list[Face], scale: float) -> tuple[int, int, int, int] | None:
+    if not faces:
+        return None
+    x, y, w, h = max((f.bbox for f in faces), key=lambda b: b[2] * b[3])
+    roi = (round(x * scale), round(y * scale), round(w * scale), round(h * scale))
+    return roi if roi[2] >= MIN_ROI and roi[3] >= MIN_ROI else None
+
+
+def analyze(img: np.ndarray, cfg: Config, detector: FaceDetector | None) -> tuple[Metrics, str]:
+    gray = normalize(img)
+    scale = gray.shape[1] / img.shape[1]
+    faces = detector.detect(img) if detector else []
+    highlights, shadows = exposure(gray)
+    metrics = Metrics(
+        sharpness=sharpness(gray, _face_roi(faces, scale)),
+        highlights=highlights,
+        shadows=shadows,
+        faces=len(faces),
+        eyes_closed=sum(f.closed(cfg.thresholds.ear_closed) for f in faces),
+    )
+    return metrics, phash(img)
+
+
+def run(
+    root: Path,
+    files: list[Path],
+    exif: dict[Path, ExifInfo],
+    cfg: Config,
+    detector: FaceDetector | None,
+) -> list[PhotoResult]:
+    results: dict[Path, PhotoResult] = {}
+    for path in files:
+        info = exif.get(path, ExifInfo(None, 1))
+        try:
+            metrics, hash_ = analyze(load_preview(path, info.orientation), cfg, detector)
+        except Exception as e:  # one bad file must not stop the run
+            reason = f"error: {e}"
+            results[path] = PhotoResult(
+                path, info.captured_at, None, None, None, False,
+                Decision(Label.MAYBE, (reason,)), error=str(e),
+            )  # fmt: skip
+            continue
+        results[path] = PhotoResult(
+            path, info.captured_at, metrics, hash_, None, False, Decision(Label.KEEP, ())
+        )
+
+    shots = [
+        Shot(str(p), r.captured_at, r.phash, (-r.metrics.eyes_closed, r.metrics.sharpness))
+        for p, r in results.items()
+        if r.metrics is not None and r.phash is not None
+    ]
+    best_of: dict[Path, Path] = {}
+    series = group(shots, cfg.series.max_gap_seconds, cfg.series.phash_max_distance)
+    for series_id, keys in enumerate(series, start=1):
+        winner = Path(best([s for s in shots if s.key in keys]))
+        for key in keys:
+            results[Path(key)].series_id = series_id
+            best_of[Path(key)] = winner
+
+    for path, r in results.items():
+        if r.metrics is None:
+            continue
+        top = best_of.get(path)
+        r.best_in_series = top == path
+        duplicate_of = top.stem if top is not None and top != path else None
+        r.decision = decide(r.metrics, cfg.thresholds, duplicate_of)
+
+    return [results[p] for p in sorted(results)]

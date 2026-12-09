@@ -1,0 +1,55 @@
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from cull.config import Config
+from cull.exif import ExifInfo
+from cull.models import Label
+from cull.pipeline import discover, run
+
+
+def _touch(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"")
+    return path
+
+
+def test_discover_case_insensitive_and_excludes_out(tmp_path: Path) -> None:
+    a = _touch(tmp_path / "a.ARW")
+    b = _touch(tmp_path / "b.jpg")
+    c = _touch(tmp_path / "sub" / "c.JPEG")
+    _touch(tmp_path / "out" / "d.jpg")
+    _touch(tmp_path / ".hidden.jpg")
+    _touch(tmp_path / "notes.txt")
+    assert discover(tmp_path, exclude=tmp_path / "out") == [a, b, c]
+
+
+def test_corrupt_file_becomes_maybe_with_error(tmp_path: Path, sharp_img: np.ndarray) -> None:
+    good = tmp_path / "good.jpg"
+    cv2.imwrite(str(good), sharp_img)
+    bad = tmp_path / "bad.jpg"
+    bad.write_bytes(b"garbage")
+    exif = {p: ExifInfo(None, 1) for p in (good, bad)}
+
+    results = {r.path.name: r for r in run(tmp_path, [bad, good], exif, Config(), detector=None)}
+
+    assert results["bad.jpg"].decision.label is Label.MAYBE
+    assert results["bad.jpg"].decision.reasons[0].startswith("error: ")
+    assert results["bad.jpg"].error is not None
+    assert results["good.jpg"].decision.label is Label.KEEP
+
+
+def test_burst_marks_non_best_as_duplicate(tmp_path: Path, scene_img: np.ndarray) -> None:
+    t0 = datetime(2026, 5, 1, 12)
+    sharp, soft = tmp_path / "DSC1.jpg", tmp_path / "DSC2.jpg"
+    cv2.imwrite(str(sharp), scene_img)
+    cv2.imwrite(str(soft), cv2.GaussianBlur(scene_img, (0, 0), 1.0))
+    exif = {sharp: ExifInfo(t0, 1), soft: ExifInfo(t0 + timedelta(seconds=0.3), 1)}
+
+    results = {r.path.name: r for r in run(tmp_path, [sharp, soft], exif, Config(), None)}
+
+    assert results["DSC1.jpg"].best_in_series
+    assert results["DSC1.jpg"].series_id == results["DSC2.jpg"].series_id == 1
+    assert "series: best is DSC1" in results["DSC2.jpg"].decision.reasons
