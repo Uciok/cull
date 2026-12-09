@@ -15,6 +15,18 @@ concurrency:
 jobs:
   lint-test:
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: cull
+          POSTGRES_DB: cull_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      CULL_TEST_DATABASE_URL: postgresql+psycopg://postgres:cull@localhost:5432/cull_test
     steps:
       - uses: actions/checkout@v4
 
@@ -45,4 +57,20 @@ jobs:
         run: make lint
 
       - name: Test
-        run: uv run pytest -rs
+        # DB tests must run here, never skip: fail if any skipped for a missing database
+        run: |
+          uv run pytest -rs 2>&1 | tee pytest.log
+          ! grep -q "CULL_TEST_DATABASE_URL not set" pytest.log
+
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image (no push; publishing comes in M5)
+        run: docker build -t cull:ci .
+
+      - name: Smoke-test imports and system libraries
+        run: >-
+          docker run --rm cull:ci python -c
+          "import cv2, mediapipe, rawpy, dramatiq, cull.api.app, cull.worker.actors"

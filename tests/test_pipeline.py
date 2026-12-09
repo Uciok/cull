@@ -7,8 +7,8 @@ import numpy as np
 from cull.config import Config
 from cull.exif import ExifInfo
 from cull.faces import Face
-from cull.models import Label
-from cull.pipeline import discover, run
+from cull.models import Decision, Label, Metrics, PhotoResult
+from cull.pipeline import discover, finalize, run
 
 
 def _touch(path: Path) -> Path:
@@ -100,3 +100,28 @@ def test_closed_eyes_counted_with_blink_threshold(tmp_path: Path, sharp_img: np.
     assert r.metrics is not None
     assert (r.metrics.faces, r.metrics.eyes_closed) == (2, 1)
     assert r.decision.reasons == ("eyes closed 1/2",)
+
+
+def _result(name: str, t: datetime, sharpness: float, phash: str = "ff00" * 4) -> PhotoResult:
+    metrics = Metrics(sharpness, 0.0, 0.0, 0, 0)
+    return PhotoResult(Path(name), t, metrics, phash, None, False, Decision(Label.KEEP, ()))
+
+
+def test_finalize_assigns_series_and_decisions() -> None:
+    t0 = datetime(2026, 5, 1, 12)
+    results = [_result("A1.jpg", t0, 80.0), _result("A2.jpg", t0 + timedelta(seconds=1), 60.0)]
+    finalize(results, Config())
+    assert results[0].series_id == results[1].series_id == 1
+    assert [r.best_in_series for r in results] == [True, False]
+    assert results[0].decision == Decision(Label.KEEP, ("ok",))
+    assert results[1].decision.reasons == ("series: best is A1",)
+
+
+def test_finalize_skips_errored_results() -> None:
+    errored = PhotoResult(
+        Path("bad.jpg"), None, None, None, None, False,
+        Decision(Label.MAYBE, ("error: boom",)), error="boom",
+    )  # fmt: skip
+    finalize([errored], Config())
+    assert errored.decision == Decision(Label.MAYBE, ("error: boom",))
+    assert errored.series_id is None

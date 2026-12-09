@@ -90,9 +90,19 @@ def run(
         if progress is not None:
             progress(done, len(files))
 
+    finalize(list(results.values()), cfg)
+    return [results[p] for p in sorted(results)]
+
+
+def finalize(results: list[PhotoResult], cfg: Config) -> None:
+    """Group bursts and decide every analysed result in place; errored results stay as they are.
+
+    Shared by the CLI and the service worker so both produce identical labels.
+    """
+    by_path = {r.path: r for r in results}
     shots = [
         Shot(str(p), r.captured_at, r.phash, (-r.metrics.eyes_closed, r.metrics.sharpness))
-        for p, r in results.items()
+        for p, r in by_path.items()
         if r.metrics is not None and r.phash is not None
     ]
     best_of: dict[Path, Path] = {}
@@ -100,15 +110,13 @@ def run(
     for series_id, keys in enumerate(series, start=1):
         winner = Path(best([s for s in shots if s.key in keys]))
         for key in keys:
-            results[Path(key)].series_id = series_id
+            by_path[Path(key)].series_id = series_id
             best_of[Path(key)] = winner
 
-    for path, r in results.items():
+    for path, r in by_path.items():
         if r.metrics is None:
             continue
         top = best_of.get(path)
         r.best_in_series = top == path
         duplicate_of = top.stem if top is not None and top != path else None
         r.decision = decide(r.metrics, cfg.thresholds, duplicate_of)
-
-    return [results[p] for p in sorted(results)]
