@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from cull.models import Label
 
@@ -69,3 +69,12 @@ class FolderOut(BaseModel):
 class FolderList(BaseModel):
     path: str
     folders: list[FolderOut]
+
+
+class OverrideChange(BaseModel):
+    photo_id: UUID
+    label: Label | None  # null clears the manual decision
+
+
+class OverrideBatch(BaseModel):
+    changes: list[OverrideChange] = Field(min_length=1, max_length=1000)

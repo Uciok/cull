@@ -19,6 +19,8 @@ from cull.api.schemas import (
     JobDetail,
     JobOut,
     MetricsOut,
+    OverrideBatch,
+    OverrideChange,
     PhotoOut,
     PhotoPatch,
 )
@@ -74,6 +76,24 @@ def _get_photo(s: Session, photo_id: UUID) -> tuple[Photo, Override | None]:
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "photo not found")
     return row[0], row[1]
+
+
+def _apply_overrides(s: Session, changes: list[OverrideChange]) -> list[PhotoOut]:
+    """Apply all changes in the session's transaction; any unknown photo aborts everything."""
+    photos = [_get_photo(s, c.photo_id)[0] for c in changes]  # 404 before any write
+    for photo, change in zip(photos, changes, strict=True):
+        if change.label is None:
+            s.execute(delete(Override).where(Override.photo_path == photo.photo_path))
+        else:
+            stmt = insert(Override).values(photo_path=photo.photo_path, label=change.label.value)
+            s.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[Override.photo_path],
+                    set_={"label": stmt.excluded.label, "updated_at": func.now()},
+                )
+            )
+    s.commit()
+    return [_photo_out(*_get_photo(s, c.photo_id)) for c in changes]
 
 
 def _job_out(job: Job) -> dict[str, Any]:
@@ -178,21 +198,16 @@ def create_app(deps: Deps, cfg: Config) -> FastAPI:
     def patch_photo(photo_id: UUID, body: PhotoPatch) -> PhotoOut:
         """Set or clear (null) the manual decision. It belongs to the file, not to this job."""
         with deps.sessions() as s:
-            photo, _ = _get_photo(s, photo_id)
-            if body.manual_label is None:
-                s.execute(delete(Override).where(Override.photo_path == photo.photo_path))
-            else:
-                stmt = insert(Override).values(
-                    photo_path=photo.photo_path, label=body.manual_label.value
-                )
-                s.execute(
-                    stmt.on_conflict_do_update(
-                        index_elements=[Override.photo_path],
-                        set_={"label": stmt.excluded.label, "updated_at": func.now()},
-                    )
-                )
-            s.commit()
-            return _photo_out(*_get_photo(s, photo_id))
+            (out,) = _apply_overrides(
+                s, [OverrideChange(photo_id=photo_id, label=body.manual_label)]
+            )
+            return out
+
+    @app.post("/overrides")
+    def post_overrides(body: OverrideBatch) -> list[PhotoOut]:
+        """Several decisions in one transaction (a burst keypress): all are stored or none."""
+        with deps.sessions() as s:
+            return _apply_overrides(s, body.changes)
 
     def _image(photo_id: UUID, kind: str) -> Response:
         with deps.sessions() as s:

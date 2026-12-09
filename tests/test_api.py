@@ -203,3 +203,36 @@ def test_photos_order_captured(env: Env) -> None:
         register_photos(s, job_id, folder, files, exif)
     r = env.client.get("/photos", params={"job_id": str(job_id), "order": "captured"}).json()
     assert [p["rel_path"] for p in r] == ["b.jpg", "a.jpg", "c.jpg"]
+
+
+def test_batch_applies_all(env: Env) -> None:
+    _, ids = env.job(["a.jpg", "b.jpg", "c.jpg"])
+    changes = [
+        {"photo_id": str(ids[1]), "label": "keep"},
+        {"photo_id": str(ids[0]), "label": "maybe"},
+        {"photo_id": str(ids[2]), "label": "maybe"},
+    ]
+    r = env.client.post("/overrides", json={"changes": changes})
+    assert r.status_code == 200
+    assert [(p["rel_path"], p["label"]) for p in r.json()] == [
+        ("b.jpg", "keep"), ("a.jpg", "maybe"), ("c.jpg", "maybe"),
+    ]  # fmt: skip
+
+
+def test_batch_is_atomic(env: Env) -> None:
+    _, ids = env.job(["a.jpg"])
+    missing = "00000000-0000-0000-0000-000000000000"
+    changes = [{"photo_id": str(ids[0]), "label": "reject"}, {"photo_id": missing, "label": "keep"}]
+    assert env.client.post("/overrides", json={"changes": changes}).status_code == 404
+    assert env.client.get(f"/photos/{ids[0]}").json()["label"] == "keep"  # nothing stored
+
+
+def test_batch_clear_with_null(env: Env) -> None:
+    _, ids = env.job(["a.jpg"])
+    env.client.post("/overrides", json={"changes": [{"photo_id": str(ids[0]), "label": "reject"}]})
+    r = env.client.post("/overrides", json={"changes": [{"photo_id": str(ids[0]), "label": None}]})
+    assert (r.json()[0]["label"], r.json()[0]["manual_label"]) == ("keep", None)
+
+
+def test_batch_rejects_empty_list(env: Env) -> None:
+    assert env.client.post("/overrides", json={"changes": []}).status_code == 422
