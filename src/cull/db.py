@@ -53,6 +53,8 @@ class Photo(Base):
     captured_at: Mapped[datetime | None] = mapped_column(DateTime)
     orientation: Mapped[int] = mapped_column(default=1)
     status: Mapped[str] = mapped_column(String(8), default="pending")  # pending | done | error
+    # Deliveries of analyze_photo; catches files that crash the worker process (no exception).
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
     sharpness: Mapped[float | None]
     highlights: Mapped[float | None]
     shadows: Mapped[float | None]

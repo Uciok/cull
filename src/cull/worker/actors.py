@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 import dramatiq
+from sqlalchemy import update
 
 from cull.config import config_from_dict
 from cull.db import Job, Photo
@@ -23,6 +24,9 @@ from cull.worker.broker import setup_broker
 broker = setup_broker(os.environ.get("CULL_REDIS_URL"))
 
 MAX_RETRIES, MIN_BACKOFF_MS, MAX_BACKOFF_MS = 2, 100, 1000
+# A normal photo is delivered at most 1 + MAX_RETRIES times. More means earlier deliveries died
+# without raising (segfault in a decoder, OOM kill) and the broker redelivered: stop the loop.
+MAX_DELIVERIES = 1 + MAX_RETRIES
 
 _deps: Deps | None = None
 
@@ -39,7 +43,7 @@ def _d() -> Deps:
 
 
 @dramatiq.actor(
-    on_failure="prepare_job_failed",
+    on_retry_exhausted="prepare_job_failed",
     max_retries=MAX_RETRIES,
     min_backoff=MIN_BACKOFF_MS,
     max_backoff=MAX_BACKOFF_MS,
@@ -64,7 +68,7 @@ def prepare_job(job_id: str) -> None:
 
 
 @dramatiq.actor(
-    on_failure="analyze_photo_failed",
+    on_retry_exhausted="analyze_photo_failed",
     max_retries=MAX_RETRIES,
     min_backoff=MIN_BACKOFF_MS,
     max_backoff=MAX_BACKOFF_MS,
@@ -72,14 +76,26 @@ def prepare_job(job_id: str) -> None:
 def analyze_photo(photo_id: str) -> None:
     d, pid = _d(), UUID(photo_id)
     with d.sessions() as s:
+        attempts = s.execute(
+            update(Photo)
+            .where(Photo.id == pid, Photo.status == "pending")
+            .values(attempts=Photo.attempts + 1)
+            .returning(Photo.attempts)
+        ).scalar_one_or_none()
+        s.commit()  # counted before analysing, so a crash mid-analysis still counts
         photo = s.get(Photo, pid)
-        if photo is None or photo.status != "pending":
+        if attempts is None or photo is None:  # unknown or already recorded
             return
         job = s.get(Job, photo.job_id)
         assert job is not None
         job_id, cfg = job.id, config_from_dict(job.config)
         path = d.settings.photos_root / job.path / photo.rel_path
         orientation = photo.orientation
+
+    if attempts > MAX_DELIVERIES:
+        crashed = f"worker crashed while analysing this file ({attempts - 1} times)"
+        _record(pid, job_id, PhotoOutcome(None, None, crashed, None, None))
+        return
 
     try:  # anything wrong with the file itself is the photo's result, not a retry
         img = load_preview(path, orientation)
@@ -100,20 +116,28 @@ def _record(photo_id: UUID, job_id: UUID, outcome: PhotoOutcome) -> None:
             finalize_job.send(str(job_id))
 
 
+def _last_error(message_data: dict[str, Any]) -> str:
+    """The final exception line of the last attempt (Retries middleware stores the traceback)."""
+    tb = (message_data.get("options") or {}).get("traceback") or ""
+    lines = [line for line in tb.strip().splitlines() if line.strip()]
+    return lines[-1] if lines else "failed after retries"
+
+
+# Callbacks fire via `on_retry_exhausted`, i.e. only once every retry has failed.
+# (`on_failure` would fire after *each* failed attempt and record a transient error as final.)
 @dramatiq.actor(max_retries=MAX_RETRIES, min_backoff=MIN_BACKOFF_MS, max_backoff=MAX_BACKOFF_MS)
-def analyze_photo_failed(message_data: dict[str, Any], exception_data: dict[str, Any]) -> None:
+def analyze_photo_failed(message_data: dict[str, Any], retry_info: dict[str, Any]) -> None:
     pid = UUID(message_data["args"][0])
     with _d().sessions() as s:
         photo = s.get(Photo, pid)
         if photo is None:
             return
         job_id = photo.job_id
-    message = exception_data.get("message") or exception_data.get("type", "unknown error")
-    _record(pid, job_id, PhotoOutcome(None, None, message, None, None))
+    _record(pid, job_id, PhotoOutcome(None, None, _last_error(message_data), None, None))
 
 
 @dramatiq.actor(
-    on_failure="finalize_job_failed",
+    on_retry_exhausted="finalize_job_failed",
     max_retries=MAX_RETRIES,
     min_backoff=MIN_BACKOFF_MS,
     max_backoff=MAX_BACKOFF_MS,
@@ -123,10 +147,9 @@ def finalize_job(job_id: str) -> None:
         finalize_job_rows(s, UUID(job_id))
 
 
-def _fail(message_data: dict[str, Any], exception_data: dict[str, Any]) -> None:
-    message = exception_data.get("message") or exception_data.get("type", "unknown error")
+def _fail(message_data: dict[str, Any], retry_info: dict[str, Any]) -> None:
     with _d().sessions() as s:
-        fail_job(s, UUID(message_data["args"][0]), message)
+        fail_job(s, UUID(message_data["args"][0]), _last_error(message_data))
 
 
 prepare_job_failed = dramatiq.actor(actor_name="prepare_job_failed", max_retries=MAX_RETRIES)(_fail)

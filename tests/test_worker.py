@@ -161,3 +161,95 @@ def test_missing_folder_fails_job(
     job = _run_job(sessions)
 
     assert job.status == "failed" and job.error
+
+
+class FlakyStorage(MemoryStorage):
+    """Fails the first put only, like a brief SeaweedFS restart."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.failed = False
+
+    def put(self, key: str, data: bytes) -> None:
+        if not self.failed:
+            self.failed = True
+            raise ConnectionError("seaweedfs restarting")
+        super().put(key, data)
+
+
+def test_transient_storage_error_is_retried_not_recorded(
+    sessions: sessionmaker[Session], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    worker: dramatiq.Worker, scene_img: np.ndarray,
+) -> None:  # fmt: skip
+    folder = tmp_path / FOLDER
+    folder.mkdir()
+    cv2.imwrite(str(folder / "a.jpg"), scene_img)
+    _setup(sessions, tmp_path, monkeypatch, FlakyStorage())
+
+    job = _run_job(sessions)
+    time.sleep(0.5)  # let any stray failure callback land before checking
+
+    photo = _photos(sessions, job)["a.jpg"]
+    assert (photo.status, photo.label, photo.error) == ("done", "keep", None)
+
+
+def test_transient_prepare_error_does_not_fail_job(
+    sessions: sessionmaker[Session], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    worker: dramatiq.Worker, scene_img: np.ndarray,
+) -> None:  # fmt: skip
+    folder = tmp_path / FOLDER
+    folder.mkdir()
+    cv2.imwrite(str(folder / "a.jpg"), scene_img)
+    _setup(sessions, tmp_path, monkeypatch, MemoryStorage())
+    real = actors.read_exif
+    calls = {"n": 0}
+
+    def flaky_exif(paths: list[Path]) -> dict[Path, ExifInfo]:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("exiftool hiccup")
+        return real(paths)
+
+    monkeypatch.setattr(actors, "read_exif", flaky_exif)
+
+    job = _run_job(sessions)
+    time.sleep(0.5)
+
+    with sessions() as s:
+        final = s.get(Job, job.id)
+    assert final is not None
+    assert (final.status, final.error) == ("done", None)
+
+
+def test_photo_that_keeps_killing_the_worker_is_recorded_as_error(
+    sessions: sessionmaker[Session], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    worker: dramatiq.Worker, scene_img: np.ndarray,
+) -> None:  # fmt: skip
+    """A segfault/OOM is not an exception: the broker just redelivers. Count deliveries instead."""
+    folder = tmp_path / FOLDER
+    folder.mkdir()
+    cv2.imwrite(str(folder / "a.jpg"), scene_img)
+    _setup(sessions, tmp_path, monkeypatch, MemoryStorage())
+    with sessions() as s:
+        job_id = create_job(s, FOLDER, Config())
+        from cull.jobs import register_photos
+
+        (pid,) = register_photos(s, job_id, folder, [folder / "a.jpg"], {})
+        photo = s.get(Photo, pid)
+        assert photo is not None
+        photo.attempts = actors.MAX_DELIVERIES  # three earlier deliveries died mid-analysis
+        s.commit()
+
+    actors.analyze_photo.send(str(pid))
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        with sessions() as s:
+            job = s.get(Job, job_id)
+            assert job is not None
+            if job.status == "done":
+                break
+        time.sleep(0.1)
+
+    p = _photos(sessions, job)["a.jpg"]
+    assert (p.status, p.label) == ("error", "maybe")
+    assert "crashed" in (p.error or "")
