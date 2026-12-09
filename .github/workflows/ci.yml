@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install system packages
+        # exiftool for EXIF; libegl1/libgles2 are loaded by MediaPipe's runtime on Linux
+        run: >-
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends
+          libimage-exiftool-perl libegl1 libgles2
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Cache face model
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: face-models-landmarker-f16-v1-yunet-2023mar
+
+      - name: Download face model
+        run: make models
+
+      - name: Lint
+        run: make lint
+
+      - name: Test
+        run: uv run pytest -rs
