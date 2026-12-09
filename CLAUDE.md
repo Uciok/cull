@@ -24,9 +24,16 @@ Roadmap and decisions: `docs/adr/`, milestone plans in `docs/superpowers/plans/`
 - `make models` — download the face models, YuNet + MediaPipe (once)
 - `make test-db` — throwaway Postgres; tests need `CULL_TEST_DATABASE_URL` (it prints it)
 - `make up` / `down` / `logs` / `ps` — docker compose stack (`deploy/compose/compose.yaml`)
+- `make ui-install` / `ui-dev` / `ui-test` — Vue UI in `ui/` (Node 22 via npx; local Node may differ)
 
 ## Services (M2)
 - `cull.api` (FastAPI) and `cull.worker` (Dramatiq) share the core; one image (ADR 0007).
 - Schema changes only via Alembic (`migrations/`); never create tables by hand.
 - Series/decision logic lives once, in `cull.pipeline.finalize`; the worker must reuse it.
 - Photos mounted read-only at `/photos`; only the api port is published, on 127.0.0.1.
+
+## Review UI (M3)
+- `ui/` is a separate Vue 3 + Vite + TS app and image (nginx, proxies `/api/` to the api).
+- Review logic stays in pure, tested modules (`ui/src/review/`); views stay thin.
+- Export writes `.xmp` next to photos only through the api's `/export` mount, create-only
+  (ADR 0008). The worker never gets a writable mount.

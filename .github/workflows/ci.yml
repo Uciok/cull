@@ -62,13 +62,35 @@ jobs:
           uv run pytest -rs 2>&1 | tee pytest.log
           ! grep -q "CULL_TEST_DATABASE_URL not set" pytest.log
 
+  ui:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ui/.nvmrc
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run type-check
+      - run: npm test
+      - run: npm run build-only
+
   image:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build image (no push; publishing comes in M5)
-        run: docker build -t cull:ci .
+      - name: Build images (no push; publishing comes in M5)
+        run: |
+          docker build -t cull:ci .
+          docker build -t cull-ui:ci ui
 
       - name: Smoke-test imports and system libraries
         run: >-

@@ -14,7 +14,7 @@ Photos never leave the machine and originals are never modified.
 |---|---|
 | M1 — CLI MVP (`cull ./folder` → JSON/CSV + XMP) | ✅ code · ⏳ calibration on a real event |
 | M2 — API + queue + workers (docker compose) | ✅ `make up` |
-| M3 — Vue review UI | planned |
+| M3 — Vue review UI | ✅ `make up` → http://127.0.0.1:8080 |
 | M4 — Prometheus / Grafana / Loki | planned |
 | M5 — Full CI/CD + evaluation | planned |
 | M6 — k3s + Ansible + OpenTofu | planned |
@@ -83,6 +83,31 @@ curl -X PATCH 127.0.0.1:8000/photos/<photo-id> \
 Interactive docs: <http://127.0.0.1:8000/docs>. A manual decision belongs to the file, not to
 the job: re-running the same folder keeps your corrections. Thumbnails and previews are served
 at `/photos/<id>/thumbnail` and `/preview`.
+
+## Review in the browser
+
+`make up` also starts the review UI at <http://127.0.0.1:8080>. The intended order for an event:
+
+1. Copy the SD card into a folder under `PHOTOS_DIR`.
+2. In the UI pick the folder and press **Analizuj**; the review opens when the analysis is done.
+3. Go through the photos on the keyboard. A burst of near-identical frames is one item.
+4. Press **Eksportuj do Lightrooma**: a `.xmp` is created next to each photo.
+5. Import the folder into Lightroom Classic. Keepers arrive with a red label, maybes yellow.
+
+| Key | Action |
+|---|---|
+| `6` / `7` / `8` | keep / maybe / reject, then the next photo |
+| `Shift+6` | keep this burst frame too (plain `6` leaves one keeper per burst) |
+| `0` | back to the automatic decision |
+| `←` `→` | previous / next photo or burst |
+| `↑` `↓` | frame within a burst (grid: row) |
+| `E` / `G` / `Space` | loupe / grid / toggle |
+
+Export never overwrites an existing `.xmp`, including one from an earlier export: delete it by
+hand to export that photo again ([ADR 0008](docs/adr/0008-export-next-to-photos.md)).
+
+UI development: `make ui-install`, then `make ui-dev` (Vite on <http://localhost:5173>, proxying
+`/api` to the running api) and `make ui-test`. These run on Node 22 LTS via `npx`.
 
 ## Development
 
