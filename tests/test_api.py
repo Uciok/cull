@@ -1,0 +1,146 @@
+from collections.abc import Iterator
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
+
+from cull.api.app import create_app
+from cull.config import Config
+from cull.deps import Deps
+from cull.jobs import PhotoOutcome, create_job, finalize_job_rows, record_photo, register_photos
+from cull.models import Metrics
+from cull.settings import load_settings
+from cull.storage import MemoryStorage
+from cull.worker import actors
+
+FOLDER = "Wesele Ania i Łukasz"
+
+
+class Env:
+    def __init__(self, client: TestClient, sessions: sessionmaker[Session], root: Path,
+                 storage: MemoryStorage, deps: Deps) -> None:  # fmt: skip
+        self.client, self.sessions, self.root, self.storage, self.deps = (
+            client, sessions, root, storage, deps,
+        )  # fmt: skip
+
+    def job(self, names: list[str], sharpness: list[float] | None = None, finalize: bool = True,
+            folder: str = FOLDER) -> tuple[UUID, list[UUID]]:  # fmt: skip
+        """A job with photos already analysed (sharpness per photo), optionally finalized."""
+        (self.root / folder).mkdir(exist_ok=True)
+        files = [self.root / folder / n for n in names]
+        with self.sessions() as s:
+            job_id = create_job(s, folder, Config())
+            ids = register_photos(s, job_id, self.root / folder, files, {})
+            for pid, sharp in zip(ids, sharpness or [80.0] * len(ids), strict=True):
+                metrics = Metrics(sharp, 0.0, 0.0, 0, 0)
+                record_photo(s, pid, PhotoOutcome(metrics, None, None, f"t/{pid}", None))
+            if finalize:
+                finalize_job_rows(s, job_id)
+        return job_id, ids
+
+
+@pytest.fixture
+def env(sessions: sessionmaker[Session], tmp_path: Path) -> Iterator[Env]:
+    actors.broker.flush_all()
+    storage = MemoryStorage()
+    settings = load_settings({"CULL_DATABASE_URL": "unused", "CULL_PHOTOS_ROOT": str(tmp_path)})
+    deps = Deps(settings, sessions, storage, lambda: None, lambda: True)
+    with TestClient(create_app(deps, Config())) as client:
+        yield Env(client, sessions, tmp_path, storage, deps)
+    actors.broker.flush_all()
+
+
+@pytest.mark.parametrize("path", ["../x", "/etc", ""])
+def test_post_job_rejects_escape(env: Env, path: str) -> None:
+    assert env.client.post("/jobs", json={"path": path}).status_code == 400
+
+
+def test_post_job_missing_folder(env: Env) -> None:
+    assert env.client.post("/jobs", json={"path": "nope"}).status_code == 404
+
+
+def test_post_job_accepts_unicode_folder(env: Env) -> None:
+    (env.root / FOLDER).mkdir()
+    r = env.client.post("/jobs", json={"path": FOLDER})
+    assert r.status_code == 202
+    job = env.client.get(f"/jobs/{r.json()['id']}").json()
+    assert (job["status"], job["path"]) == ("queued", FOLDER)
+    assert actors.broker.queues["default"].qsize() == 1  # prepare_job enqueued
+
+
+def test_list_jobs_newest_first(env: Env) -> None:
+    first, _ = env.job(["a.jpg"])
+    second, _ = env.job(["b.jpg"])
+    assert [j["id"] for j in env.client.get("/jobs").json()] == [str(second), str(first)]
+
+
+def test_get_job_counts_effective_labels(env: Env) -> None:
+    job_id, ids = env.job(["a.jpg", "b.jpg", "c.jpg"], [80.0, 80.0, 5.0])
+    env.client.patch(f"/photos/{ids[0]}", json={"manual_label": "maybe"})
+    counts = env.client.get(f"/jobs/{job_id}").json()["counts"]
+    assert counts == {"keep": 1, "maybe": 1, "reject": 1}
+
+
+def test_photos_filter_by_effective_label_and_paginate(env: Env) -> None:
+    job_id, ids = env.job(["a.jpg", "b.jpg", "c.jpg"])
+    env.client.patch(f"/photos/{ids[1]}", json={"manual_label": "reject"})
+    keep = env.client.get("/photos", params={"job_id": str(job_id), "label": "keep"}).json()
+    assert [p["rel_path"] for p in keep] == ["a.jpg", "c.jpg"]
+    page = env.client.get("/photos", params={"job_id": str(job_id), "limit": 1, "offset": 1})
+    assert [p["rel_path"] for p in page.json()] == ["b.jpg"]
+    assert env.client.get("/photos", params={"limit": 501}).status_code == 422
+
+
+def test_patch_sets_and_clears_override(env: Env) -> None:
+    _, ids = env.job(["a.jpg"])
+    r = env.client.patch(f"/photos/{ids[0]}", json={"manual_label": "reject"})
+    assert (r.json()["label"], r.json()["auto_label"], r.json()["manual_label"]) == (
+        "reject", "keep", "reject",
+    )  # fmt: skip
+    r = env.client.patch(f"/photos/{ids[0]}", json={"manual_label": None})
+    assert (r.json()["label"], r.json()["manual_label"]) == ("keep", None)
+
+
+def test_patch_during_analysis(env: Env) -> None:
+    _, ids = env.job(["a.jpg"], finalize=False)
+    assert env.client.get(f"/photos/{ids[0]}").json()["label"] is None
+    r = env.client.patch(f"/photos/{ids[0]}", json={"manual_label": "keep"})
+    assert (r.json()["label"], r.json()["auto_label"]) == ("keep", None)
+
+
+def test_override_visible_in_second_job_of_same_folder(env: Env) -> None:
+    _, first = env.job(["DSC 1.ARW"])
+    env.client.patch(f"/photos/{first[0]}", json={"manual_label": "reject"})
+    _, second = env.job(["DSC 1.ARW"])
+    assert env.client.get(f"/photos/{second[0]}").json()["label"] == "reject"
+
+
+def test_patch_rejects_unknown_label(env: Env) -> None:
+    _, ids = env.job(["a.jpg"])
+    assert env.client.patch(f"/photos/{ids[0]}", json={"manual_label": "great"}).status_code == 422
+
+
+def test_unknown_photo_is_404(env: Env) -> None:
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert env.client.get(f"/photos/{missing}").status_code == 404
+    assert env.client.patch(f"/photos/{missing}", json={"manual_label": None}).status_code == 404
+
+
+def test_thumbnail_bytes_and_404(env: Env) -> None:
+    _, ids = env.job(["a.jpg"])
+    env.storage.put(f"t/{ids[0]}", b"\xff\xd8jpeg")
+    r = env.client.get(f"/photos/{ids[0]}/thumbnail")
+    assert (r.status_code, r.headers["content-type"], r.content) == (
+        200,
+        "image/jpeg",
+        b"\xff\xd8jpeg",
+    )
+    assert env.client.get(f"/photos/{ids[0]}/preview").status_code == 404  # never generated
+
+
+def test_healthz(env: Env) -> None:
+    assert env.client.get("/healthz").status_code == 200
+    env.deps.redis_ping = lambda: False
+    assert env.client.get("/healthz").status_code == 503

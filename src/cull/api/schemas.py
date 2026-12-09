@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from cull.models import Label
+
+
+class JobCreate(BaseModel):
+    path: str  # folder relative to the photos root
+
+
+class JobCreated(BaseModel):
+    id: UUID
+
+
+class JobOut(BaseModel):
+    id: UUID
+    path: str
+    status: str
+    total: int
+    done: int
+    error: str | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class JobDetail(JobOut):
+    counts: dict[str, int]  # per effective label
+
+
+class MetricsOut(BaseModel):
+    sharpness: float
+    highlights: float
+    shadows: float
+    faces: int
+    eyes_closed: int
+    face_sharpness: float | None
+
+
+class PhotoOut(BaseModel):
+    id: UUID
+    job_id: UUID
+    rel_path: str
+    status: str
+    captured_at: datetime | None
+    metrics: MetricsOut | None
+    series_id: int | None
+    best_in_series: bool
+    auto_label: Label | None
+    manual_label: Label | None
+    label: Label | None  # manual if set, else automatic
+    reasons: list[str]
+    error: str | None
+
+
+class PhotoPatch(BaseModel):
+    manual_label: Label | None

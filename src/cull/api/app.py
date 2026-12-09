@@ -1,0 +1,193 @@
+"""Routes. Paths are always relative to the photos root; host paths never leave the API."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import FastAPI, HTTPException, Query, Response, status
+from sqlalchemy import ColumnElement, delete, func, select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from cull.api.schemas import (
+    JobCreate,
+    JobCreated,
+    JobDetail,
+    JobOut,
+    MetricsOut,
+    PhotoOut,
+    PhotoPatch,
+)
+from cull.config import Config
+from cull.db import Job, Override, Photo
+from cull.deps import Deps
+from cull.jobs import create_job, effective_label
+from cull.models import Label
+from cull.paths import InvalidJobPath, JobFolderNotFound, resolve_job_path
+from cull.worker.actors import prepare_job
+
+MAX_PAGE = 500
+
+_label_expr: ColumnElement[Any] = func.coalesce(Override.label, Photo.label)
+
+
+def _photo_out(p: Photo, o: Override | None) -> PhotoOut:
+    metrics = None
+    if p.sharpness is not None:
+        metrics = MetricsOut(
+            sharpness=p.sharpness,
+            highlights=p.highlights or 0.0,
+            shadows=p.shadows or 0.0,
+            faces=p.faces or 0,
+            eyes_closed=p.eyes_closed or 0,
+            face_sharpness=p.face_sharpness,
+        )
+    label = effective_label(p, o)
+    return PhotoOut(
+        id=p.id,
+        job_id=p.job_id,
+        rel_path=p.rel_path,
+        status=p.status,
+        captured_at=p.captured_at,
+        metrics=metrics,
+        series_id=p.series_id,
+        best_in_series=p.best_in_series,
+        auto_label=Label(p.label) if p.label else None,
+        manual_label=Label(o.label) if o else None,
+        label=Label(label) if label else None,
+        reasons=p.reasons,
+        error=p.error,
+    )
+
+
+def _photos_query() -> Any:
+    return select(Photo, Override).outerjoin(Override, Override.photo_path == Photo.photo_path)
+
+
+def _get_photo(s: Session, photo_id: UUID) -> tuple[Photo, Override | None]:
+    row = s.execute(_photos_query().where(Photo.id == photo_id)).one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "photo not found")
+    return row[0], row[1]
+
+
+def _job_out(job: Job) -> dict[str, Any]:
+    return {k: getattr(job, k) for k in JobOut.model_fields}
+
+
+def create_app(deps: Deps, cfg: Config) -> FastAPI:
+    app = FastAPI(title="cull", description="Local photo culling: jobs, photos, decisions.")
+
+    @app.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
+    def post_job(body: JobCreate) -> JobCreated:
+        root = deps.settings.photos_root
+        try:
+            folder = resolve_job_path(root, body.path)
+        except InvalidJobPath as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
+        except JobFolderNotFound as e:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+        with deps.sessions() as s:
+            job_id = create_job(s, folder.relative_to(root.resolve()).as_posix(), cfg)
+        prepare_job.send(str(job_id))
+        return JobCreated(id=job_id)
+
+    @app.get("/jobs")
+    def list_jobs() -> list[JobOut]:
+        with deps.sessions() as s:
+            jobs = s.scalars(select(Job).order_by(Job.created_at.desc()))
+            return [JobOut(**_job_out(j)) for j in jobs]
+
+    @app.get("/jobs/{job_id}")
+    def get_job(job_id: UUID) -> JobDetail:
+        with deps.sessions() as s:
+            job = s.get(Job, job_id)
+            if job is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found")
+            rows = s.execute(
+                select(_label_expr, func.count())
+                .select_from(Photo)
+                .outerjoin(Override, Override.photo_path == Photo.photo_path)
+                .where(Photo.job_id == job_id)
+                .group_by(_label_expr)
+            )
+            counts = {lbl.value: 0 for lbl in Label}
+            counts.update({label: n for label, n in rows if label is not None})
+            return JobDetail(**_job_out(job), counts=counts)
+
+    @app.get("/photos")
+    def list_photos(
+        job_id: UUID | None = None,
+        label: Label | None = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 100,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> list[PhotoOut]:
+        q = _photos_query()
+        if job_id is not None:
+            q = q.where(Photo.job_id == job_id)
+        if label is not None:
+            q = q.where(_label_expr == label.value)
+        q = q.order_by(Photo.rel_path, Photo.id).limit(limit).offset(offset)
+        with deps.sessions() as s:
+            return [_photo_out(p, o) for p, o in s.execute(q)]
+
+    @app.get("/photos/{photo_id}")
+    def get_photo(photo_id: UUID) -> PhotoOut:
+        with deps.sessions() as s:
+            return _photo_out(*_get_photo(s, photo_id))
+
+    @app.patch("/photos/{photo_id}")
+    def patch_photo(photo_id: UUID, body: PhotoPatch) -> PhotoOut:
+        """Set or clear (null) the manual decision. It belongs to the file, not to this job."""
+        with deps.sessions() as s:
+            photo, _ = _get_photo(s, photo_id)
+            if body.manual_label is None:
+                s.execute(delete(Override).where(Override.photo_path == photo.photo_path))
+            else:
+                stmt = insert(Override).values(
+                    photo_path=photo.photo_path, label=body.manual_label.value
+                )
+                s.execute(
+                    stmt.on_conflict_do_update(
+                        index_elements=[Override.photo_path],
+                        set_={"label": stmt.excluded.label, "updated_at": func.now()},
+                    )
+                )
+            s.commit()
+            return _photo_out(*_get_photo(s, photo_id))
+
+    def _image(photo_id: UUID, kind: str) -> Response:
+        with deps.sessions() as s:
+            photo, _ = _get_photo(s, photo_id)
+        key = photo.thumb_key if kind == "thumbnail" else photo.preview_key
+        try:
+            if key is None:
+                raise KeyError(kind)
+            data = deps.storage.get(key)
+        except KeyError as e:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{kind} not available") from e
+        return Response(content=data, media_type="image/jpeg")
+
+    @app.get("/photos/{photo_id}/thumbnail", response_class=Response)
+    def thumbnail(photo_id: UUID) -> Response:
+        return _image(photo_id, "thumbnail")
+
+    @app.get("/photos/{photo_id}/preview", response_class=Response)
+    def preview(photo_id: UUID) -> Response:
+        return _image(photo_id, "preview")
+
+    @app.get("/healthz")
+    def healthz(response: Response) -> dict[str, str]:
+        try:
+            with deps.sessions() as s:
+                s.execute(text("SELECT 1"))
+            db_ok = True
+        except Exception:
+            db_ok = False
+        redis_ok = deps.redis_ping()
+        if not (db_ok and redis_ok):
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {"db": "ok" if db_ok else "down", "redis": "ok" if redis_ok else "down"}
+
+    return app
