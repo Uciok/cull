@@ -4,6 +4,7 @@ name: cull
 
 x-app: &app
   image: cull:dev
+  restart: unless-stopped  # a crashed worker comes back; queued messages are redelivered
   build:
     context: .
   environment: &app-env
@@ -15,6 +16,7 @@ x-app: &app
 services:
   postgres:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -28,6 +30,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 3s
@@ -35,6 +38,7 @@ services:
 
   seaweedfs:
     image: chrislusf/seaweedfs:4.57
+    restart: unless-stopped
     command: server -s3 -dir=/data -ip.bind=0.0.0.0
     volumes:
       - seaweed:/data
