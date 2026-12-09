@@ -17,6 +17,7 @@ def test_defaults() -> None:
     assert s.s3_bucket == "cull"
     assert s.redis_url is None
     assert s.config_path is None
+    assert s.export_root == Path("/export")
 
 
 def test_reads_values() -> None:

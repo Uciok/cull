@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from cull.models import Label
 
@@ -58,3 +58,43 @@ class PhotoOut(BaseModel):
 
 class PhotoPatch(BaseModel):
     manual_label: Label | None
+
+
+class FolderOut(BaseModel):
+    name: str
+    path: str  # relative to the photos root; usable as POST /jobs {"path": ...}
+    photos: int  # what a job on this folder would analyse (recursive, RAW+JPG pair = 1)
+
+
+class FolderList(BaseModel):
+    path: str
+    folders: list[FolderOut]
+
+
+class OverrideChange(BaseModel):
+    photo_id: UUID
+    label: Label | None  # null clears the manual decision
+
+
+class OverrideBatch(BaseModel):
+    changes: list[OverrideChange] = Field(min_length=1, max_length=1000)
+
+
+class ExportFailure(BaseModel):
+    path: str
+    error: str
+
+
+class ExportFiles(BaseModel):
+    written: list[str]
+    skipped_exists: list[str]
+    skipped_error: list[str]
+    failed: list[ExportFailure]
+
+
+class ExportOut(BaseModel):
+    written: int
+    skipped_exists: int
+    skipped_error: int
+    failed: int
+    files: ExportFiles

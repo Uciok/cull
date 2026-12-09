@@ -18,6 +18,7 @@ class Settings:
     photos_root: Path
     models_dir: Path
     config_path: Path | None
+    export_root: Path  # writable mount of the photos folder, used only to create .xmp
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
@@ -34,4 +35,5 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         photos_root=Path(env.get("CULL_PHOTOS_ROOT", "/photos")),
         models_dir=Path(env.get("CULL_MODELS_DIR", "/models")),
         config_path=Path(config) if config else None,
+        export_root=Path(env.get("CULL_EXPORT_ROOT", "/export")),
     )

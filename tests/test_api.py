@@ -45,7 +45,13 @@ class Env:
 def env(sessions: sessionmaker[Session], tmp_path: Path) -> Iterator[Env]:
     actors.broker.flush_all()
     storage = MemoryStorage()
-    settings = load_settings({"CULL_DATABASE_URL": "unused", "CULL_PHOTOS_ROOT": str(tmp_path)})
+    settings = load_settings(
+        {
+            "CULL_DATABASE_URL": "unused",
+            "CULL_PHOTOS_ROOT": str(tmp_path),
+            "CULL_EXPORT_ROOT": str(tmp_path),
+        }
+    )
     deps = Deps(settings, sessions, storage, lambda: None, lambda: True)
     with TestClient(create_app(deps, Config())) as client:
         yield Env(client, sessions, tmp_path, storage, deps)
@@ -154,3 +160,101 @@ def test_override_survives_nfd_vs_nfc_folder_names(env: Env) -> None:
     env.client.patch(f"/photos/{first[0]}", json={"manual_label": "reject"})
     _, second = env.job(["ó.ARW"], folder=nfc)
     assert env.client.get(f"/photos/{second[0]}").json()["label"] == "reject"
+
+
+def _touch(p: Path) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b"")
+
+
+def test_folders_lists_subfolders_with_recursive_counts(env: Env) -> None:
+    _touch(env.root / "A" / "x.ARW")
+    _touch(env.root / "A" / "x.JPG")  # RAW+JPG pair counts once
+    _touch(env.root / "A" / "sub" / "y.jpg")
+    _touch(env.root / ".hidden" / "z.jpg")
+    (env.root / "B").mkdir()
+    r = env.client.get("/folders").json()
+    assert r == {
+        "path": "",
+        "folders": [
+            {"name": "A", "path": "A", "photos": 2},
+            {"name": "B", "path": "B", "photos": 0},
+        ],
+    }
+
+
+def test_folders_nested_and_validation(env: Env) -> None:
+    _touch(env.root / "A" / "sub" / "y.jpg")
+    r = env.client.get("/folders", params={"path": "A"}).json()
+    assert r == {"path": "A", "folders": [{"name": "sub", "path": "A/sub", "photos": 1}]}
+    assert env.client.get("/folders", params={"path": "../x"}).status_code == 400
+    assert env.client.get("/folders", params={"path": "nope"}).status_code == 404
+
+
+def test_photos_order_captured(env: Env) -> None:
+    from datetime import datetime
+
+    from cull.exif import ExifInfo
+
+    folder = env.root / FOLDER
+    folder.mkdir()
+    files = [folder / n for n in ("a.jpg", "b.jpg", "c.jpg")]
+    exif = {
+        files[0]: ExifInfo(datetime(2026, 5, 1, 12, 0, 2), 1),
+        files[1]: ExifInfo(datetime(2026, 5, 1, 12, 0, 1), 1),
+        files[2]: ExifInfo(None, 1),
+    }
+    with env.sessions() as s:
+        job_id = create_job(s, FOLDER, Config())
+        register_photos(s, job_id, folder, files, exif)
+    r = env.client.get("/photos", params={"job_id": str(job_id), "order": "captured"}).json()
+    assert [p["rel_path"] for p in r] == ["b.jpg", "a.jpg", "c.jpg"]
+
+
+def test_batch_applies_all(env: Env) -> None:
+    _, ids = env.job(["a.jpg", "b.jpg", "c.jpg"])
+    changes = [
+        {"photo_id": str(ids[1]), "label": "keep"},
+        {"photo_id": str(ids[0]), "label": "maybe"},
+        {"photo_id": str(ids[2]), "label": "maybe"},
+    ]
+    r = env.client.post("/overrides", json={"changes": changes})
+    assert r.status_code == 200
+    assert [(p["rel_path"], p["label"]) for p in r.json()] == [
+        ("b.jpg", "keep"), ("a.jpg", "maybe"), ("c.jpg", "maybe"),
+    ]  # fmt: skip
+
+
+def test_batch_is_atomic(env: Env) -> None:
+    _, ids = env.job(["a.jpg"])
+    missing = "00000000-0000-0000-0000-000000000000"
+    changes = [{"photo_id": str(ids[0]), "label": "reject"}, {"photo_id": missing, "label": "keep"}]
+    assert env.client.post("/overrides", json={"changes": changes}).status_code == 404
+    assert env.client.get(f"/photos/{ids[0]}").json()["label"] == "keep"  # nothing stored
+
+
+def test_batch_clear_with_null(env: Env) -> None:
+    _, ids = env.job(["a.jpg"])
+    env.client.post("/overrides", json={"changes": [{"photo_id": str(ids[0]), "label": "reject"}]})
+    r = env.client.post("/overrides", json={"changes": [{"photo_id": str(ids[0]), "label": None}]})
+    assert (r.json()[0]["label"], r.json()[0]["manual_label"]) == ("keep", None)
+
+
+def test_batch_rejects_empty_list(env: Env) -> None:
+    assert env.client.post("/overrides", json={"changes": []}).status_code == 422
+
+
+def test_export_endpoint_409_and_counts(env: Env) -> None:
+    running, _ = env.job(["a.jpg"], finalize=False)
+    assert env.client.post(f"/jobs/{running}/export").status_code == 409
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert env.client.post(f"/jobs/{missing}/export").status_code == 404
+    done, _ = env.job(["b.jpg", "c.jpg"], folder="Other")
+    (env.root / "Other" / "c.xmp").write_text("lr")
+    r = env.client.post(f"/jobs/{done}/export").json()
+    assert r == {
+        "written": 1, "skipped_exists": 1, "skipped_error": 0, "failed": 0,
+        "files": {
+            "written": ["b.jpg"], "skipped_exists": ["c.jpg"], "skipped_error": [], "failed": [],
+        },
+    }  # fmt: skip
