@@ -28,7 +28,9 @@ def apply_orientation(img: np.ndarray, orientation: int) -> np.ndarray:
 
 
 def _decode(data: bytes, path: Path) -> np.ndarray:
-    img = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    # OpenCV would apply the JPEG's own EXIF orientation; we rotate exactly once, from exiftool.
+    flags = cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION
+    img = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), flags)
     if img is None:
         raise PreviewError(f"cannot decode image: {path.name}")
     return np.asarray(img)

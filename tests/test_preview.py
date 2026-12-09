@@ -66,3 +66,19 @@ def test_arw_without_jpeg_thumb_raises(tmp_path: Path, monkeypatch: pytest.Monke
     path.write_bytes(b"")
     with pytest.raises(PreviewError, match="no embedded JPEG"):
         load_preview(path)
+
+
+def test_jpg_with_exif_orientation_is_rotated_once(tmp_path: Path) -> None:
+    from PIL import Image
+
+    pixels = np.zeros((200, 300, 3), np.uint8)
+    pixels[:20, :20] = 255  # marker in the stored top-left corner
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    path = tmp_path / "portrait.jpg"
+    Image.fromarray(pixels).save(path, exif=exif)
+
+    img = load_preview(path, orientation=6)
+
+    assert img.shape[:2] == (300, 200)
+    assert img[5, 195].mean() > 200  # stored top-left lands top-right after 90 CW
