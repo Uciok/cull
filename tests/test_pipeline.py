@@ -53,3 +53,11 @@ def test_burst_marks_non_best_as_duplicate(tmp_path: Path, scene_img: np.ndarray
     assert results["DSC1.jpg"].best_in_series
     assert results["DSC1.jpg"].series_id == results["DSC2.jpg"].series_id == 1
     assert "series: best is DSC1" in results["DSC2.jpg"].decision.reasons
+
+
+def test_discover_prefers_raw_over_same_stem_jpg(tmp_path: Path) -> None:
+    raw = _touch(tmp_path / "DSC0001.ARW")
+    _touch(tmp_path / "DSC0001.JPG")
+    solo = _touch(tmp_path / "DSC0002.jpg")
+    other_dir = _touch(tmp_path / "sub" / "DSC0001.jpg")
+    assert discover(tmp_path, exclude=None) == [raw, solo, other_dir]

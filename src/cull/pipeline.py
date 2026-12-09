@@ -31,7 +31,11 @@ def discover(root: Path, exclude: Path | None) -> list[Path]:
             continue
         if p.is_file() and p.suffix.lower() in exts:
             found.append(p)
-    return sorted(found)
+    # RAW+JPG pairs: the RAW is the photo, the JPG is a duplicate of the same frame.
+    raw_stems = {p.with_suffix("") for p in found if p.suffix.lower() in RAW_EXT}
+    return sorted(
+        p for p in found if p.suffix.lower() in RAW_EXT or p.with_suffix("") not in raw_stems
+    )
 
 
 def _face_roi(faces: list[Face], scale: float) -> tuple[int, int, int, int] | None:
