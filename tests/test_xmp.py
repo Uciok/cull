@@ -51,3 +51,10 @@ def test_sidecar_path_next_to_photo() -> None:
 def test_sidecar_path_mirrors_tree() -> None:
     got = sidecar_path(Path("/ev/sub/DSC1.ARW"), Path("/ev"), Path("/out"))
     assert got == Path("/out/xmp/sub/DSC1.xmp")
+
+
+def test_write_overwrites_when_allowed(tmp_path: Path) -> None:
+    target = tmp_path / "x.xmp"
+    target.write_text("old")
+    assert write_xmp(target, "new", overwrite=True) is WriteStatus.WRITTEN
+    assert target.read_text() == "new"

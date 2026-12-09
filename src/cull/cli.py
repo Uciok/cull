@@ -42,8 +42,16 @@ def _write_sidecars(
         if r.error is not None:
             continue
         content = render_xmp(styles[r.decision.label], r.decision)
-        statuses[write_xmp(sidecar_path(r.path, root, out), content)] += 1
+        # Inside our own output folder every file is ours, so re-runs refresh it.
+        # Next to the photos (out is None) an existing .xmp is never touched (ADR 0001).
+        target = sidecar_path(r.path, root, out)
+        statuses[write_xmp(target, content, overwrite=out is not None)] += 1
     return statuses
+
+
+def _progress(done: int, total: int) -> None:
+    end = "\n" if done == total else ""
+    print(f"\ranalyzed {done}/{total}", end=end, file=sys.stderr, flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -59,6 +67,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: face model not found at {args.model}; run: make models", file=sys.stderr)
         return 2
 
+    # Fail before a long analysis, not after it.
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"error: cannot create output folder {out}: {e}", file=sys.stderr)
+        return 2
+
     files = discover(root, exclude=out)
     try:
         exif = read_exif(files)
@@ -68,9 +83,8 @@ def main(argv: list[str] | None = None) -> int:
 
     detector_ctx = nullcontext(None) if args.no_faces else FaceDetector(args.model)
     with detector_ctx as detector:
-        results = run(root, files, exif, cfg, detector)
+        results = run(root, files, exif, cfg, detector, progress=_progress)
 
-    out.mkdir(parents=True, exist_ok=True)
     write_json(results, out / "report.json")
     write_csv(results, out / "report.csv")
     statuses = _write_sidecars(results, root, None if args.sidecars else out, cfg.xmp)

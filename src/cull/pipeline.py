@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -67,9 +68,10 @@ def run(
     exif: dict[Path, ExifInfo],
     cfg: Config,
     detector: FaceDetector | None,
+    progress: Callable[[int, int], None] | None = None,
 ) -> list[PhotoResult]:
     results: dict[Path, PhotoResult] = {}
-    for path in files:
+    for done, path in enumerate(files, start=1):
         info = exif.get(path, ExifInfo(None, 1))
         try:
             metrics, hash_ = analyze(load_preview(path, info.orientation), cfg, detector)
@@ -79,10 +81,12 @@ def run(
                 path, info.captured_at, None, None, None, False,
                 Decision(Label.MAYBE, (reason,)), error=str(e),
             )  # fmt: skip
-            continue
-        results[path] = PhotoResult(
-            path, info.captured_at, metrics, hash_, None, False, Decision(Label.KEEP, ())
-        )
+        else:
+            results[path] = PhotoResult(
+                path, info.captured_at, metrics, hash_, None, False, Decision(Label.KEEP, ())
+            )
+        if progress is not None:
+            progress(done, len(files))
 
     shots = [
         Shot(str(p), r.captured_at, r.phash, (-r.metrics.eyes_closed, r.metrics.sharpness))

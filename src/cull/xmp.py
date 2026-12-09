@@ -40,11 +40,12 @@ def render_xmp(style: XmpStyle, decision: Decision) -> str:
 """
 
 
-def write_xmp(target: Path, content: str) -> WriteStatus:
-    """Create the sidecar; never overwrite an existing one (it may hold Lightroom edits)."""
+def write_xmp(target: Path, content: str, overwrite: bool = False) -> WriteStatus:
+    """Create the sidecar. Without `overwrite`, an existing file (it may hold Lightroom edits)
+    is left untouched. `overwrite` is only for the tool's own output folder."""
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with target.open("x", encoding="utf-8") as fh:
+        with target.open("w" if overwrite else "x", encoding="utf-8") as fh:
             fh.write(content)
     except FileExistsError:
         return WriteStatus.SKIPPED_EXISTS

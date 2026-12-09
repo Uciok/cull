@@ -69,3 +69,36 @@ def test_cli_missing_model_exits_2(
     code = cli.main([str(event), "--model", str(tmp_path / "nope.task")])
     assert code == 2
     assert "make models" in capsys.readouterr().err
+
+
+def test_cli_rerun_updates_own_xmp_in_out(
+    event: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "read_exif", _fake_exif)
+    out = tmp_path / "out"
+    assert cli.main([str(event), "--out", str(out), "--no-faces"]) == 0
+    cfg = tmp_path / "cfg.toml"
+    cfg.write_text("[thresholds]\nsharpness_reject = 1e9\n")  # now everything is a reject
+
+    assert cli.main([str(event), "--out", str(out), "--no-faces", "--config", str(cfg)]) == 0
+
+    assert 'cull:Decision="reject"' in (out / "xmp" / "sharp.xmp").read_text()
+    assert "xmp written 2, skipped 0" in capsys.readouterr().out.splitlines()[-2]
+
+
+def test_cli_unwritable_out_fails_before_analysis(
+    event: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "read_exif", _fake_exif)
+
+    def boom(*_a: object, **_k: object) -> None:
+        raise AssertionError("analysis must not start")
+
+    monkeypatch.setattr(cli, "run", boom)
+    blocker = tmp_path / "file.txt"
+    blocker.write_text("x")
+
+    code = cli.main([str(event), "--out", str(blocker / "out"), "--no-faces"])
+
+    assert code == 2
+    assert "cannot create output folder" in capsys.readouterr().err
