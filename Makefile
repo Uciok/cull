@@ -1,4 +1,4 @@
-.PHONY: install test lint fmt models
+.PHONY: install test test-db lint fmt models
 
 FACE_MODEL_URL := https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 YUNET_URL := https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
@@ -8,6 +8,14 @@ install:
 
 test:
 	uv run pytest
+
+TEST_DB_URL := postgresql+psycopg://postgres:cull@127.0.0.1:55432/cull_test
+
+# Throwaway Postgres for the DB tests (port 55432, localhost only).
+test-db:
+	@docker start cull-test-pg >/dev/null 2>&1 || docker run -d --name cull-test-pg \
+		-e POSTGRES_PASSWORD=cull -e POSTGRES_DB=cull_test -p 127.0.0.1:55432:5432 postgres:17-alpine >/dev/null
+	@echo "export CULL_TEST_DATABASE_URL=$(TEST_DB_URL)"
 
 lint:
 	uv run ruff check .
