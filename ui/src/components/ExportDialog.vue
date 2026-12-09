@@ -48,6 +48,15 @@ async function start() {
           Zapisano {{ result.written }}
           {{ result.written === 1 ? 'plik' : 'plików' }} <code>.xmp</code>.
         </p>
+        <div v-if="result.failed" class="error">
+          <p class="num">
+            Nie udało się zapisać {{ result.failed }}: sprawdź uprawnienia do folderu i kliknij
+            eksport ponownie. Zapisane już pliki zostaną wtedy pominięte.
+          </p>
+          <ul>
+            <li v-for="f in result.files.failed" :key="f.path">{{ f.path }}: {{ f.error }}</li>
+          </ul>
+        </div>
         <details v-if="result.skipped_exists">
           <summary class="num">Pominięto {{ result.skipped_exists }}: plik .xmp już istniał</summary>
           <p class="note">

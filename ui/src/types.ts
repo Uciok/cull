@@ -64,5 +64,11 @@ export interface ExportResult {
   written: number
   skipped_exists: number
   skipped_error: number
-  files: { written: string[]; skipped_exists: string[]; skipped_error: string[] }
+  failed: number
+  files: {
+    written: string[]
+    skipped_exists: string[]
+    skipped_error: string[]
+    failed: { path: string; error: string }[]
+  }
 }

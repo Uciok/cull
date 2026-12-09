@@ -33,10 +33,17 @@ export function useReview(jobId: string, client: ReviewClient = api) {
   // Each optimistic edit bumps a photo's version. A late server answer or a rollback only
   // touches photos nobody has edited since, so out-of-order results never undo newer choices.
   const versions = new Map<string, number>()
+  // What the server last confirmed for each photo: the only safe state to roll back to.
+  const confirmed = new Map<string, Photo>()
   let queue: Promise<unknown> = Promise.resolve()
+
+  const remember = (list: Photo[]) => {
+    for (const p of list) confirmed.set(p.id, p)
+  }
 
   async function load(): Promise<void> {
     photos.value = await client.loadAllPhotos(jobId)
+    remember(photos.value)
     index.value = 0
     frameIndex.value = 0
   }
@@ -52,13 +59,13 @@ export function useReview(jobId: string, client: ReviewClient = api) {
   }
 
   function save(changes: OverrideChange[]): void {
-    const before = photos.value.filter((p) => changes.some((c) => c.photo_id === p.id))
-    const optimistic = before.map((p) => {
+    const touched = photos.value.filter((p) => changes.some((c) => c.photo_id === p.id))
+    const optimistic = touched.map((p) => {
       const label = changes.find((c) => c.photo_id === p.id)!.label
       return { ...p, manual_label: label, label: label ?? p.auto_label }
     })
     const mine = new Map<string, number>()
-    for (const p of before) {
+    for (const p of touched) {
       const v = (versions.get(p.id) ?? 0) + 1
       versions.set(p.id, v)
       mine.set(p.id, v)
@@ -67,9 +74,16 @@ export function useReview(jobId: string, client: ReviewClient = api) {
 
     pending.value += 1
     queue = queue
-      .then(async () => replace(await client.applyOverrides(changes), mine))
+      .then(async () => {
+        const saved = await client.applyOverrides(changes)
+        remember(saved)
+        replace(saved, mine)
+      })
       .catch((e: unknown) => {
-        replace(before, mine)
+        replace(
+          touched.map((p) => confirmed.get(p.id) ?? p),
+          mine,
+        )
         error.value = `Nie zapisano decyzji: ${errorText(e)}`
       })
       .finally(() => {
@@ -83,7 +97,12 @@ export function useReview(jobId: string, client: ReviewClient = api) {
     if (current === undefined || target === undefined) return
     const beforeItems = items.value
     const at = index.value
-    save(decide(current, target, action.label, { additive: action.additive }))
+    // The burst rule looks at the whole burst, including frames the filter hides.
+    const burst =
+      target.series_id === null
+        ? current
+        : { key: current.key, frames: photos.value.filter((p) => p.series_id === target.series_id) }
+    save(decide(burst, target, action.label, { additive: action.additive }))
 
     const after = items.value
     const stillThere = after.findIndex((i) => i.key === current.key)
@@ -128,7 +147,11 @@ export function useReview(jobId: string, client: ReviewClient = api) {
     frameIndex.value = 0
   }
 
-  const exportNow = () => client.exportJob(jobId)
+  /** Export only after every queued decision is saved: sidecars are never rewritten. */
+  async function exportNow(): Promise<ExportResult> {
+    await queue
+    return client.exportJob(jobId)
+  }
 
   return {
     photos,

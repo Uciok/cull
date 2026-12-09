@@ -103,6 +103,52 @@ describe('useReview', () => {
     expect(r.index.value).toBe(0)
   })
 
+  it('keep demotes keepers of the burst that the filter hides', async () => {
+    const a = photo({ series_id: 2, best_in_series: true, label: 'keep' })
+    const b = photo({ series_id: 2, label: 'maybe' })
+    const { client, calls } = fakeClient([a, b])
+    const r = useReview('job', client)
+    await r.load()
+    r.setFilter({ label: 'maybe', category: 'all', changedOnly: false }) // only b is listed
+    r.apply({ type: 'label', label: 'keep', additive: false })
+    await flush()
+    expect(calls[0]!.changes).toEqual([
+      { photo_id: b.id, label: 'keep' },
+      { photo_id: a.id, label: 'maybe' },
+    ])
+  })
+
+  it('two failed saves of one photo roll back to what the server holds', async () => {
+    const p = photo({ label: 'keep' })
+    const { client, calls } = fakeClient([p, photo()])
+    const r = useReview('job', client)
+    await r.load()
+    r.apply({ type: 'label', label: 'maybe', additive: false })
+    r.apply({ type: 'item', delta: -1 })
+    r.apply({ type: 'label', label: 'reject', additive: false })
+    await flush()
+    calls[0]!.reject(new Error('down'))
+    await flush()
+    calls[1]!.reject(new Error('down'))
+    await flush()
+    const now = r.photos.value.find((x) => x.id === p.id)!
+    expect([now.label, now.manual_label]).toEqual(['keep', null])
+  })
+
+  it('export waits until queued decisions are saved', async () => {
+    const all = [photo({ label: 'maybe' })]
+    const { client, calls } = fakeClient(all)
+    const r = useReview('job', client)
+    await r.load()
+    r.apply({ type: 'label', label: 'keep', additive: false })
+    const exported = r.exportNow()
+    await flush()
+    expect(client.exportJob).not.toHaveBeenCalled()
+    calls[0]!.resolve(serverEcho(calls[0]!, all))
+    await exported
+    expect(client.exportJob).toHaveBeenCalledWith('job')
+  })
+
   it('keep on a burst frame demotes the other keeper in the same save', async () => {
     const best = photo({ series_id: 1, best_in_series: true, label: 'keep' })
     const other = photo({ series_id: 1, label: 'maybe' })
