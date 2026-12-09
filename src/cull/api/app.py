@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from cull.api.schemas import (
+    ExportFailure,
     ExportFiles,
     ExportOut,
     FolderList,
@@ -183,12 +184,16 @@ def create_app(deps: Deps, cfg: Config) -> FastAPI:
             except JobNotDone as e:
                 raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
         files = ExportFiles(
-            written=r.written, skipped_exists=r.skipped_exists, skipped_error=r.skipped_error
+            written=r.written,
+            skipped_exists=r.skipped_exists,
+            skipped_error=r.skipped_error,
+            failed=[ExportFailure(path=p, error=e) for p, e in r.failed],
         )
         return ExportOut(
             written=len(r.written),
             skipped_exists=len(r.skipped_exists),
             skipped_error=len(r.skipped_error),
+            failed=len(r.failed),
             files=files,
         )
 

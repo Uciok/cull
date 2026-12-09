@@ -104,3 +104,20 @@ def test_export_mirrors_subfolders(sessions: sessionmaker[Session], tmp_path: Pa
     with sessions() as s:
         export_job(s, job_id, tmp_path)
     assert (tmp_path / FOLDER / "card1" / "a.xmp").is_file()
+
+
+def test_unwritable_folder_is_reported_not_fatal(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    job_id, _ = _job(sessions, tmp_path, ["locked/a.jpg", "b.jpg"])
+    locked = tmp_path / FOLDER / "locked"
+    locked.mkdir(parents=True, exist_ok=True)
+    locked.chmod(0o555)
+    try:
+        with sessions() as s:
+            result = export_job(s, job_id, tmp_path)
+    finally:
+        locked.chmod(0o755)
+    assert result.written == ["b.jpg"]
+    assert [path for path, _ in result.failed] == ["locked/a.jpg"]
+    assert "Permission denied" in result.failed[0][1]

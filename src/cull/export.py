@@ -28,6 +28,7 @@ class ExportResult:
     written: list[str] = field(default_factory=list)
     skipped_exists: list[str] = field(default_factory=list)
     skipped_error: list[str] = field(default_factory=list)
+    failed: list[tuple[str, str]] = field(default_factory=list)  # (photo, OS error message)
 
 
 def export_job(s: Session, job_id: UUID, export_root: Path) -> ExportResult:
@@ -57,7 +58,12 @@ def export_job(s: Session, job_id: UUID, export_root: Path) -> ExportResult:
             reasons = tuple(photo.reasons)
         content = render_xmp(styles[label], Decision(label, reasons))
         target = export_root / job.path / PurePosixPath(photo.rel_path).with_suffix(".xmp")
-        if write_xmp(target, content) is WriteStatus.WRITTEN:
+        try:
+            status = write_xmp(target, content)
+        except OSError as e:  # one unwritable folder must not abort the rest
+            result.failed.append((photo.rel_path, f"{e.strerror or e}"))
+            continue
+        if status is WriteStatus.WRITTEN:
             result.written.append(photo.rel_path)
         else:
             result.skipped_exists.append(photo.rel_path)

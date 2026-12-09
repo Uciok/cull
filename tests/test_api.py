@@ -253,6 +253,8 @@ def test_export_endpoint_409_and_counts(env: Env) -> None:
     (env.root / "Other" / "c.xmp").write_text("lr")
     r = env.client.post(f"/jobs/{done}/export").json()
     assert r == {
-        "written": 1, "skipped_exists": 1, "skipped_error": 0,
-        "files": {"written": ["b.jpg"], "skipped_exists": ["c.jpg"], "skipped_error": []},
+        "written": 1, "skipped_exists": 1, "skipped_error": 0, "failed": 0,
+        "files": {
+            "written": ["b.jpg"], "skipped_exists": ["c.jpg"], "skipped_error": [], "failed": [],
+        },
     }  # fmt: skip
