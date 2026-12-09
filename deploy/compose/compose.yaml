@@ -1,0 +1,91 @@
+# Local stack: `make up` (run from the repo root; paths below are relative to it).
+# Only the api is published, and only on 127.0.0.1. Photos are mounted read-only.
+name: cull
+
+x-app: &app
+  image: cull:dev
+  build:
+    context: .
+  environment: &app-env
+    CULL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    CULL_REDIS_URL: redis://redis:6379/0
+    CULL_S3_ENDPOINT: http://seaweedfs:8333
+    CULL_S3_BUCKET: cull
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    command: server -s3 -dir=/data -ip.bind=0.0.0.0
+    volumes:
+      - seaweed:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      CULL_CONFIG: /config/config.toml
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - ${PHOTOS_DIR:?set PHOTOS_DIR in .env}:/photos:ro
+      - ${CULL_CONFIG_FILE:-./config.example.toml}:/config/config.toml:ro
+    depends_on: &deps
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)
+      interval: 5s
+      retries: 20
+
+  worker:
+    <<: *app
+    command:
+      ["dramatiq", "cull.worker.main", "--processes", "${WORKER_PROCESSES:-2}", "--threads", "1"]
+    volumes:
+      - ${PHOTOS_DIR:?set PHOTOS_DIR in .env}:/photos:ro
+      - ./models:/models:ro
+    depends_on: *deps
+
+volumes:
+  pgdata:
+  seaweed:

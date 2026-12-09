@@ -1,4 +1,4 @@
-.PHONY: install test test-db lint fmt models
+.PHONY: install test test-db lint fmt models up down logs ps
 
 FACE_MODEL_URL := https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 YUNET_URL := https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
@@ -35,3 +35,24 @@ models/face_landmarker.task:
 models/face_detection_yunet_2023mar.onnx:
 	mkdir -p models
 	curl -fsSL -o $@ $(YUNET_URL)
+
+# --- services (docker compose) -------------------------------------------------------------
+
+COMPOSE := docker compose --project-directory . -f deploy/compose/compose.yaml
+
+.env:
+	cp .env.example .env
+	@echo "created .env - set PHOTOS_DIR to your photo folder"
+
+up: models .env
+	$(COMPOSE) up -d --build --wait
+	@echo "api: http://127.0.0.1:8000/docs"
+
+down:
+	$(COMPOSE) down
+
+logs:
+	$(COMPOSE) logs -f --tail=100
+
+ps:
+	$(COMPOSE) ps -a

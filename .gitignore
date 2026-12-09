@@ -27,3 +27,6 @@ Selekcja.md
 
 # Claude Code personal overrides
 .claude/settings.local.json
+
+# Local service settings (copy of .env.example)
+.env
