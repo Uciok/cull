@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -75,4 +75,21 @@ def load_config(path: Path | None) -> Config:
         thresholds=_override(cfg.thresholds, data.get("thresholds", {})),
         series=_override(cfg.series, data.get("series", {})),
         xmp=xmp,
+    )
+
+
+def config_to_dict(cfg: Config) -> dict[str, Any]:
+    """JSON-serialisable snapshot of a config (stored with each service job)."""
+    return {
+        "thresholds": asdict(cfg.thresholds),
+        "series": asdict(cfg.series),
+        "xmp": {label.value: asdict(style) for label, style in cfg.xmp.items()},
+    }
+
+
+def config_from_dict(data: dict[str, Any]) -> Config:
+    return Config(
+        thresholds=Thresholds(**data["thresholds"]),
+        series=SeriesCfg(**data["series"]),
+        xmp={Label(k): XmpStyle(v["label"], int(v["rating"])) for k, v in data["xmp"].items()},
     )
