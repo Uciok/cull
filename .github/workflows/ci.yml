@@ -22,8 +22,12 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install exiftool
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl
+      - name: Install system packages
+        # exiftool for EXIF; libegl1/libgles2 are loaded by MediaPipe's runtime on Linux
+        run: >-
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends
+          libimage-exiftool-perl libegl1 libgles2
 
       - name: Install dependencies
         run: uv sync --locked
