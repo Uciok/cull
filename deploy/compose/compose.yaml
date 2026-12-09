@@ -60,10 +60,13 @@ services:
     environment:
       <<: *app-env
       CULL_CONFIG: /config/config.toml
+      CULL_EXPORT_ROOT: /export
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - ${PHOTOS_DIR:?set PHOTOS_DIR in .env}:/photos:ro
+      # Same folder, writable, used only by the export to create new .xmp files (ADR 0008).
+      - ${PHOTOS_DIR:?set PHOTOS_DIR in .env}:/export
       - ${CULL_CONFIG_FILE:-./config.example.toml}:/config/config.toml:ro
     depends_on: &deps
       migrate:
@@ -89,6 +92,17 @@ services:
       - ${PHOTOS_DIR:?set PHOTOS_DIR in .env}:/photos:ro
       - ./models:/models:ro
     depends_on: *deps
+
+  ui:
+    image: cull-ui:dev
+    build:
+      context: ./ui
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${UI_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

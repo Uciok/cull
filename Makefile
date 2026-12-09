@@ -46,6 +46,7 @@ COMPOSE := docker compose --project-directory . -f deploy/compose/compose.yaml
 
 up: models .env
 	$(COMPOSE) up -d --build --wait
+	@echo "ui:  http://127.0.0.1:8080"
 	@echo "api: http://127.0.0.1:8000/docs"
 
 down:

@@ -95,6 +95,14 @@ describe('useReview', () => {
     expect(r.index.value).toBe(1)
   })
 
+  it('0 clears my decision and stays on the same photo', async () => {
+    const { client } = fakeClient([photo(), photo()])
+    const r = useReview('job', client)
+    await r.load()
+    r.apply({ type: 'label', label: null, additive: false })
+    expect(r.index.value).toBe(0)
+  })
+
   it('keep on a burst frame demotes the other keeper in the same save', async () => {
     const best = photo({ series_id: 1, best_in_series: true, label: 'keep' })
     const other = photo({ series_id: 1, label: 'maybe' })

@@ -87,7 +87,8 @@ export function useReview(jobId: string, client: ReviewClient = api) {
 
     const after = items.value
     const stillThere = after.findIndex((i) => i.key === current.key)
-    if (mode.value === 'loupe') {
+    if (mode.value === 'loupe' && action.label !== null) {
+      // 6/7/8 move on; 0 (clear) stays on the photo
       index.value =
         stillThere >= 0
           ? Math.min(stillThere + 1, after.length - 1)
