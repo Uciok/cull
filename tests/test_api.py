@@ -45,7 +45,13 @@ class Env:
 def env(sessions: sessionmaker[Session], tmp_path: Path) -> Iterator[Env]:
     actors.broker.flush_all()
     storage = MemoryStorage()
-    settings = load_settings({"CULL_DATABASE_URL": "unused", "CULL_PHOTOS_ROOT": str(tmp_path)})
+    settings = load_settings(
+        {
+            "CULL_DATABASE_URL": "unused",
+            "CULL_PHOTOS_ROOT": str(tmp_path),
+            "CULL_EXPORT_ROOT": str(tmp_path),
+        }
+    )
     deps = Deps(settings, sessions, storage, lambda: None, lambda: True)
     with TestClient(create_app(deps, Config())) as client:
         yield Env(client, sessions, tmp_path, storage, deps)
@@ -236,3 +242,17 @@ def test_batch_clear_with_null(env: Env) -> None:
 
 def test_batch_rejects_empty_list(env: Env) -> None:
     assert env.client.post("/overrides", json={"changes": []}).status_code == 422
+
+
+def test_export_endpoint_409_and_counts(env: Env) -> None:
+    running, _ = env.job(["a.jpg"], finalize=False)
+    assert env.client.post(f"/jobs/{running}/export").status_code == 409
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert env.client.post(f"/jobs/{missing}/export").status_code == 404
+    done, _ = env.job(["b.jpg", "c.jpg"], folder="Other")
+    (env.root / "Other" / "c.xmp").write_text("lr")
+    r = env.client.post(f"/jobs/{done}/export").json()
+    assert r == {
+        "written": 1, "skipped_exists": 1, "skipped_error": 0,
+        "files": {"written": ["b.jpg"], "skipped_exists": ["c.jpg"], "skipped_error": []},
+    }  # fmt: skip

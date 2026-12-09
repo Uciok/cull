@@ -78,3 +78,16 @@ class OverrideChange(BaseModel):
 
 class OverrideBatch(BaseModel):
     changes: list[OverrideChange] = Field(min_length=1, max_length=1000)
+
+
+class ExportFiles(BaseModel):
+    written: list[str]
+    skipped_exists: list[str]
+    skipped_error: list[str]
+
+
+class ExportOut(BaseModel):
+    written: int
+    skipped_exists: int
+    skipped_error: int
+    files: ExportFiles

@@ -12,6 +12,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from cull.api.schemas import (
+    ExportFiles,
+    ExportOut,
     FolderList,
     FolderOut,
     JobCreate,
@@ -27,6 +29,7 @@ from cull.api.schemas import (
 from cull.config import Config
 from cull.db import Job, Override, Photo
 from cull.deps import Deps
+from cull.export import JobNotDone, export_job
 from cull.jobs import create_job, effective_label
 from cull.models import Label
 from cull.paths import InvalidJobPath, JobFolderNotFound, resolve_job_path
@@ -168,6 +171,26 @@ def create_app(deps: Deps, cfg: Config) -> FastAPI:
             counts = {lbl.value: 0 for lbl in Label}
             counts.update({label: n for label, n in rows if label is not None})
             return JobDetail(**_job_out(job), counts=counts)
+
+    @app.post("/jobs/{job_id}/export")
+    def post_export(job_id: UUID) -> ExportOut:
+        """Create .xmp sidecars next to the photos. Existing .xmp files are never overwritten."""
+        with deps.sessions() as s:
+            try:
+                r = export_job(s, job_id, deps.settings.export_root)
+            except LookupError as e:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found") from e
+            except JobNotDone as e:
+                raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
+        files = ExportFiles(
+            written=r.written, skipped_exists=r.skipped_exists, skipped_error=r.skipped_error
+        )
+        return ExportOut(
+            written=len(r.written),
+            skipped_exists=len(r.skipped_exists),
+            skipped_error=len(r.skipped_error),
+            files=files,
+        )
 
     @app.get("/photos")
     def list_photos(
