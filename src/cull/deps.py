@@ -1,0 +1,21 @@
+"""Runtime dependencies shared by the api and the worker, injected so tests can swap them."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from cull.faces import FaceDetector
+from cull.settings import Settings
+from cull.storage import Storage
+
+
+@dataclass
+class Deps:
+    settings: Settings
+    sessions: sessionmaker[Session]
+    storage: Storage
+    detector: Callable[[], FaceDetector | None]  # lazy: models load once per worker process
+    redis_ping: Callable[[], bool]

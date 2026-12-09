@@ -1,0 +1,135 @@
+"""Job tasks. Photo-level failures become `maybe` with a reason; infrastructure failures are
+retried and, once retries run out, still counted so a job can never hang (spec: Errors)."""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+from uuid import UUID
+
+import dramatiq
+
+from cull.config import config_from_dict
+from cull.db import Job, Photo
+from cull.deps import Deps
+from cull.exif import read_exif
+from cull.jobs import PhotoOutcome, fail_job, finalize_job_rows, record_photo, register_photos
+from cull.paths import resolve_job_path
+from cull.pipeline import analyze, discover
+from cull.preview import load_preview
+from cull.storage import PREVIEW_EDGE, THUMB_EDGE, photo_storage_keys, render_jpeg
+from cull.worker.broker import setup_broker
+
+broker = setup_broker(os.environ.get("CULL_REDIS_URL"))
+
+MAX_RETRIES, MIN_BACKOFF_MS, MAX_BACKOFF_MS = 2, 100, 1000
+
+_deps: Deps | None = None
+
+
+def configure(deps: Deps) -> None:
+    global _deps
+    _deps = deps
+
+
+def _d() -> Deps:
+    if _deps is None:
+        raise RuntimeError("worker not configured: call cull.worker.actors.configure()")
+    return _deps
+
+
+@dramatiq.actor(
+    on_failure="prepare_job_failed",
+    max_retries=MAX_RETRIES,
+    min_backoff=MIN_BACKOFF_MS,
+    max_backoff=MAX_BACKOFF_MS,
+)
+def prepare_job(job_id: str) -> None:
+    d, jid = _d(), UUID(job_id)
+    with d.sessions() as s:
+        job = s.get(Job, jid)
+        if job is None:
+            return
+        job.status = "scanning"
+        s.commit()
+        folder = resolve_job_path(d.settings.photos_root, job.path)
+        files = discover(folder, exclude=None)
+        exif = read_exif(files) if files else {}
+        pending = register_photos(s, jid, folder, files, exif)
+        complete = job.total > 0 and job.done == job.total
+    for photo_id in pending:
+        analyze_photo.send(str(photo_id))
+    if not pending and complete:  # redelivered after every photo was already analysed
+        finalize_job.send(job_id)
+
+
+@dramatiq.actor(
+    on_failure="analyze_photo_failed",
+    max_retries=MAX_RETRIES,
+    min_backoff=MIN_BACKOFF_MS,
+    max_backoff=MAX_BACKOFF_MS,
+)
+def analyze_photo(photo_id: str) -> None:
+    d, pid = _d(), UUID(photo_id)
+    with d.sessions() as s:
+        photo = s.get(Photo, pid)
+        if photo is None or photo.status != "pending":
+            return
+        job = s.get(Job, photo.job_id)
+        assert job is not None
+        job_id, cfg = job.id, config_from_dict(job.config)
+        path = d.settings.photos_root / job.path / photo.rel_path
+        orientation = photo.orientation
+
+    try:  # anything wrong with the file itself is the photo's result, not a retry
+        img = load_preview(path, orientation)
+        metrics, phash = analyze(img, cfg, d.detector())
+    except Exception as e:
+        outcome = PhotoOutcome(None, None, str(e) or type(e).__name__, None, None)
+    else:
+        thumb_key, preview_key = photo_storage_keys(job_id, pid)
+        d.storage.put(thumb_key, render_jpeg(img, THUMB_EDGE))  # infra errors propagate: retried
+        d.storage.put(preview_key, render_jpeg(img, PREVIEW_EDGE))
+        outcome = PhotoOutcome(metrics, phash, None, thumb_key, preview_key)
+    _record(pid, job_id, outcome)
+
+
+def _record(photo_id: UUID, job_id: UUID, outcome: PhotoOutcome) -> None:
+    with _d().sessions() as s:
+        if record_photo(s, photo_id, outcome):
+            finalize_job.send(str(job_id))
+
+
+@dramatiq.actor(max_retries=MAX_RETRIES, min_backoff=MIN_BACKOFF_MS, max_backoff=MAX_BACKOFF_MS)
+def analyze_photo_failed(message_data: dict[str, Any], exception_data: dict[str, Any]) -> None:
+    pid = UUID(message_data["args"][0])
+    with _d().sessions() as s:
+        photo = s.get(Photo, pid)
+        if photo is None:
+            return
+        job_id = photo.job_id
+    message = exception_data.get("message") or exception_data.get("type", "unknown error")
+    _record(pid, job_id, PhotoOutcome(None, None, message, None, None))
+
+
+@dramatiq.actor(
+    on_failure="finalize_job_failed",
+    max_retries=MAX_RETRIES,
+    min_backoff=MIN_BACKOFF_MS,
+    max_backoff=MAX_BACKOFF_MS,
+)
+def finalize_job(job_id: str) -> None:
+    with _d().sessions() as s:
+        finalize_job_rows(s, UUID(job_id))
+
+
+def _fail(message_data: dict[str, Any], exception_data: dict[str, Any]) -> None:
+    message = exception_data.get("message") or exception_data.get("type", "unknown error")
+    with _d().sessions() as s:
+        fail_job(s, UUID(message_data["args"][0]), message)
+
+
+prepare_job_failed = dramatiq.actor(actor_name="prepare_job_failed", max_retries=MAX_RETRIES)(_fail)
+finalize_job_failed = dramatiq.actor(actor_name="finalize_job_failed", max_retries=MAX_RETRIES)(
+    _fail
+)
