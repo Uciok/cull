@@ -4,7 +4,8 @@ retried and, once retries run out, still counted so a job can never hang (spec: 
 from __future__ import annotations
 
 import os
-from typing import Any
+import time
+from typing import Any, Literal
 from uuid import UUID
 
 import dramatiq
@@ -14,7 +15,16 @@ from cull.config import config_from_dict
 from cull.db import Job, Photo
 from cull.deps import Deps
 from cull.exif import read_exif
-from cull.jobs import PhotoOutcome, fail_job, finalize_job_rows, record_photo, register_photos
+from cull.jobs import (
+    PhotoOutcome,
+    fail_job,
+    finalize_job_rows,
+    record_photo,
+    register_photos,
+    touch_job,
+)
+from cull.logs import bind, get_logger, unbind
+from cull.metrics import photo_processed, stage
 from cull.paths import resolve_job_path
 from cull.pipeline import analyze, discover
 from cull.preview import load_preview
@@ -22,6 +32,7 @@ from cull.storage import PREVIEW_EDGE, THUMB_EDGE, photo_storage_keys, render_jp
 from cull.worker.broker import setup_broker
 
 broker = setup_broker(os.environ.get("CULL_REDIS_URL"))
+log = get_logger("cull.worker")
 
 MAX_RETRIES, MIN_BACKOFF_MS, MAX_BACKOFF_MS = 2, 100, 1000
 # A normal photo is delivered at most 1 + MAX_RETRIES times. More means earlier deliveries died
@@ -50,17 +61,24 @@ def _d() -> Deps:
 )
 def prepare_job(job_id: str) -> None:
     d, jid = _d(), UUID(job_id)
-    with d.sessions() as s:
-        job = s.get(Job, jid)
-        if job is None:
-            return
-        job.status = "scanning"
-        s.commit()
-        folder = resolve_job_path(d.settings.photos_root, job.path)
-        files = discover(folder, exclude=None)
-        exif = read_exif(files) if files else {}
-        pending = register_photos(s, jid, folder, files, exif)
-        complete = job.total > 0 and job.done == job.total
+    bind(job_id=job_id)
+    try:
+        with d.sessions() as s:
+            job = s.get(Job, jid)
+            if job is None:
+                return
+            job.status = "scanning"
+            s.commit()
+            folder = resolve_job_path(d.settings.photos_root, job.path)
+            files = discover(folder, exclude=None)
+            touch_job(s, jid)  # scanning a big folder is progress too (stuck alert)
+            exif = read_exif(files) if files else {}
+            touch_job(s, jid)
+            pending = register_photos(s, jid, folder, files, exif)
+            complete = job.total > 0 and job.done == job.total
+        log.info("job_prepared", photos=len(files), pending=len(pending))
+    finally:
+        unbind("job_id")
     for photo_id in pending:
         analyze_photo.send(str(photo_id))
     if not pending and complete:  # redelivered after every photo was already analysed
@@ -97,17 +115,35 @@ def analyze_photo(photo_id: str) -> None:
         _record(pid, job_id, PhotoOutcome(None, None, crashed, None, None))
         return
 
-    try:  # anything wrong with the file itself is the photo's result, not a retry
-        img = load_preview(path, orientation)
-        metrics, phash = analyze(img, cfg, d.detector())
-    except Exception as e:
-        outcome = PhotoOutcome(None, None, str(e) or type(e).__name__, None, None)
-    else:
-        thumb_key, preview_key = photo_storage_keys(job_id, pid)
-        d.storage.put(thumb_key, render_jpeg(img, THUMB_EDGE))  # infra errors propagate: retried
-        d.storage.put(preview_key, render_jpeg(img, PREVIEW_EDGE))
-        outcome = PhotoOutcome(metrics, phash, None, thumb_key, preview_key)
-    _record(pid, job_id, outcome)
+    bind(job_id=str(job_id), photo_id=photo_id)
+    started = time.perf_counter()
+    try:
+        try:  # anything wrong with the file itself is the photo's result, not a retry
+            with stage("preview"):
+                img = load_preview(path, orientation)
+            with stage("analysis"):
+                metrics, phash = analyze(img, cfg, d.detector())
+        except Exception as e:
+            outcome = PhotoOutcome(None, None, str(e) or type(e).__name__, None, None)
+        else:
+            thumb_key, preview_key = photo_storage_keys(job_id, pid)
+            with stage("thumbnails"):
+                thumb, preview = render_jpeg(img, THUMB_EDGE), render_jpeg(img, PREVIEW_EDGE)
+            with stage("storage"):  # infra errors propagate: retried
+                d.storage.put(thumb_key, thumb)
+                d.storage.put(preview_key, preview)
+            outcome = PhotoOutcome(metrics, phash, None, thumb_key, preview_key)
+        with stage("record"):
+            _record(pid, job_id, outcome)
+        result: Literal["done", "error"] = "error" if outcome.error else "done"
+        photo_processed(result)
+        ms = round((time.perf_counter() - started) * 1000)
+        if outcome.error:
+            log.warning("photo_failed", ms=ms, outcome=result, error=outcome.error)
+        else:
+            log.info("photo_analyzed", ms=ms, outcome=result)
+    finally:
+        unbind("job_id", "photo_id")
 
 
 def _record(photo_id: UUID, job_id: UUID, outcome: PhotoOutcome) -> None:
@@ -133,7 +169,10 @@ def analyze_photo_failed(message_data: dict[str, Any], retry_info: dict[str, Any
         if photo is None:
             return
         job_id = photo.job_id
-    _record(pid, job_id, PhotoOutcome(None, None, _last_error(message_data), None, None))
+    error = _last_error(message_data)
+    _record(pid, job_id, PhotoOutcome(None, None, error, None, None))
+    photo_processed("error")
+    log.warning("photo_failed", job_id=str(job_id), photo_id=str(pid), error=error, retried=True)
 
 
 @dramatiq.actor(
@@ -145,11 +184,14 @@ def analyze_photo_failed(message_data: dict[str, Any], retry_info: dict[str, Any
 def finalize_job(job_id: str) -> None:
     with _d().sessions() as s:
         finalize_job_rows(s, UUID(job_id))
+    log.info("job_finalized", job_id=job_id)
 
 
 def _fail(message_data: dict[str, Any], retry_info: dict[str, Any]) -> None:
+    job_id, error = message_data["args"][0], _last_error(message_data)
     with _d().sessions() as s:
-        fail_job(s, UUID(message_data["args"][0]), _last_error(message_data))
+        fail_job(s, UUID(job_id), error)
+    log.error("job_failed", job_id=job_id, error=error)
 
 
 prepare_job_failed = dramatiq.actor(actor_name="prepare_job_failed", max_retries=MAX_RETRIES)(_fail)

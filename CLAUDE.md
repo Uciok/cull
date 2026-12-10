@@ -37,3 +37,11 @@ Roadmap and decisions: `docs/adr/`, milestone plans in `docs/superpowers/plans/`
 - Review logic stays in pure, tested modules (`ui/src/review/`); views stay thin.
 - Export writes `.xmp` next to photos only through the api's `/export` mount, create-only
   (ADR 0008). The worker never gets a writable mount.
+
+## Observability (M4)
+- Configs live in `deploy/compose/{prometheus,loki,alloy,grafana}`; dashboards and the alert
+  are provisioned files, never edited only in the Grafana UI.
+- Metric labels never carry photo ids or paths; per-photo detail goes to JSON logs (`cull.logs`).
+- Worker code must not import `prometheus_client` at module level (multiprocess mode, ADR 0009).
+- Application metric definitions (stuck, decisions, corrections) are tested code in
+  `cull.api.metrics`, not SQL/PromQL only.

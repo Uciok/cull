@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 
 
@@ -19,6 +20,7 @@ class Settings:
     models_dir: Path
     config_path: Path | None
     export_root: Path  # writable mount of the photos folder, used only to create .xmp
+    stuck_after: timedelta  # no progress for this long while jobs wait -> "stuck" (alert)
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
@@ -36,4 +38,5 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         models_dir=Path(env.get("CULL_MODELS_DIR", "/models")),
         config_path=Path(config) if config else None,
         export_root=Path(env.get("CULL_EXPORT_ROOT", "/export")),
+        stuck_after=timedelta(minutes=float(env.get("CULL_STUCK_AFTER_MINUTES", "10"))),
     )

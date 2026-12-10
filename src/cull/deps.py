@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -19,3 +19,5 @@ class Deps:
     storage: Storage
     detector: Callable[[], FaceDetector | None]  # lazy: models load once per worker process
     redis_ping: Callable[[], bool]
+    # Messages waiting per Dramatiq queue (Redis LLEN); raises when Redis is unreachable.
+    queue_lengths: Callable[[], dict[str, int]] = field(default=lambda: {})

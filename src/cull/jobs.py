@@ -161,6 +161,12 @@ def finalize_job_rows(s: Session, job_id: UUID) -> None:
     s.commit()
 
 
+def touch_job(s: Session, job_id: UUID) -> None:
+    """Mark progress that is not a photo result yet (scanning a large folder), see stuck alert."""
+    s.execute(update(Job).where(Job.id == job_id).values(updated_at=func.now()))
+    s.commit()
+
+
 def fail_job(s: Session, job_id: UUID, error: str) -> None:
     job = _get_job(s, job_id)
     job.status, job.error, job.finished_at = "failed", error, func.now()

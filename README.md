@@ -15,7 +15,7 @@ Photos never leave the machine and originals are never modified.
 | M1 — CLI MVP (`cull ./folder` → JSON/CSV + XMP) | ✅ code · ⏳ calibration on a real event |
 | M2 — API + queue + workers (docker compose) | ✅ `make up` |
 | M3 — Vue review UI | ✅ `make up` → http://127.0.0.1:8080 |
-| M4 — Prometheus / Grafana / Loki | planned |
+| M4 — Prometheus / Grafana / Loki | ✅ `make up` → http://127.0.0.1:3000 |
 | M5 — Full CI/CD + evaluation | planned |
 | M6 — k3s + Ansible + OpenTofu | planned |
 | M7 — Local vision model (Ollama) | planned |
@@ -108,6 +108,23 @@ hand to export that photo again ([ADR 0008](docs/adr/0008-export-next-to-photos.
 
 UI development: `make ui-install`, then `make ui-dev` (Vite on <http://localhost:5173>, proxying
 `/api` to the running api) and `make ui-test`. These run on Node 22 LTS via `npx`.
+
+## Observability
+
+`make up` also starts Prometheus, Grafana, Loki and Alloy. Open Grafana at
+<http://127.0.0.1:3000> (local only, no login). The dashboards are provisioned from
+`deploy/compose/grafana/`:
+
+- **cull: przetwarzanie** — photos per minute, queue, time per analysis stage (preview,
+  analysis, faces, thumbnails, storage, record), task errors and retries, API latency.
+- **cull: decyzje** — keep/maybe/reject before and after your corrections, which automatic
+  decisions you changed, jobs by state.
+- **cull: logi** — all containers' logs. Paste a job id into *Szukaj* to see that job's lines;
+  our services log JSON with `job_id` / `photo_id`.
+
+The alert **Zawieszona analiza** turns red in Grafana when analyses are waiting but nothing has
+progressed for `CULL_STUCK_AFTER_MINUTES` (default 10). It notifies nothing outside Grafana. The
+raw metrics are at `http://127.0.0.1:8000/metrics` (see [ADR 0009](docs/adr/0009-self-instrumented-metrics.md)).
 
 ## Development
 

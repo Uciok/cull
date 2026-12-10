@@ -1,0 +1,13 @@
+# Scrapes our two instrumented services. Retention is set on the command line (15d).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: api
+    static_configs:
+      - targets: ["api:8000"]
+  - job_name: worker
+    # Dramatiq's Prometheus middleware, aggregated over all worker processes.
+    static_configs:
+      - targets: ["worker:9191"]

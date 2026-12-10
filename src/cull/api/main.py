@@ -10,8 +10,18 @@ from cull.api.app import create_app
 from cull.config import load_config
 from cull.db import make_sessionmaker
 from cull.deps import Deps
+from cull.logs import configure_logging
 from cull.settings import load_settings
 from cull.storage import S3Storage
+
+QUEUES = ("default", "default.DQ")  # Dramatiq's queue and its delay (retry) queue
+
+
+def _queue_lengths(url: str | None) -> dict[str, int]:
+    if url is None:
+        return {}
+    client = redis.Redis.from_url(url, socket_timeout=2)
+    return {q: int(client.llen(f"dramatiq:{q}")) for q in QUEUES}
 
 
 def _redis_ping(url: str | None) -> bool:
@@ -23,6 +33,7 @@ def _redis_ping(url: str | None) -> bool:
         return False
 
 
+configure_logging("api")
 settings = load_settings(os.environ)
 cfg = load_config(settings.config_path)  # a broken config.toml stops the api here, not mid-job
 storage = S3Storage(
@@ -35,5 +46,6 @@ deps = Deps(
     storage=storage,
     detector=lambda: None,  # the api never analyses photos
     redis_ping=lambda: _redis_ping(settings.redis_url),
+    queue_lengths=lambda: _queue_lengths(settings.redis_url),
 )
 app = create_app(deps, cfg)
