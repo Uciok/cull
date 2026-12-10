@@ -132,7 +132,9 @@ services:
   alloy:
     image: grafana/alloy:v1.22.1
     restart: unless-stopped
-    command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    # --disable-reporting: Alloy would otherwise send anonymous usage stats to Grafana Labs.
+    command:
+      ["run", "--disable-reporting", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
     volumes:
       - ./deploy/compose/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -150,6 +152,10 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # No login on localhost, so refuse requests for any other host name (DNS rebinding from a
+      # malicious web page would otherwise reach the admin API and the logs).
+      GF_SERVER_DOMAIN: 127.0.0.1
+      GF_SERVER_ENFORCE_DOMAIN: "true"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/przetwarzanie.json
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
