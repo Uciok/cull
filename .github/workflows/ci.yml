@@ -82,6 +82,24 @@ jobs:
       - run: npm test
       - run: npm run build-only
 
+  observability-config:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prometheus config
+        run: >-
+          docker run --rm -v "$PWD/deploy/compose/prometheus:/cfg:ro" --entrypoint promtool
+          prom/prometheus:v3.16.0 check config /cfg/prometheus.yml
+
+      - name: Alloy config
+        run: >-
+          docker run --rm -v "$PWD/deploy/compose/alloy:/cfg:ro"
+          grafana/alloy:v1.22.1 fmt /cfg/config.alloy
+
+      - name: Grafana dashboards are valid JSON
+        run: for f in deploy/compose/grafana/dashboards/*.json; do python3 -m json.tool "$f" > /dev/null; done
+
   image:
     runs-on: ubuntu-24.04
     steps:
