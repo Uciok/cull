@@ -18,6 +18,7 @@ def test_defaults() -> None:
     assert s.redis_url is None
     assert s.config_path is None
     assert s.export_root == Path("/export")
+    assert s.stuck_after.total_seconds() == 600
 
 
 def test_reads_values() -> None:

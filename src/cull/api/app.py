@@ -11,6 +11,7 @@ from sqlalchemy import ColumnElement, delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from cull.api.metrics import install as install_metrics
 from cull.api.schemas import (
     ExportFailure,
     ExportFiles,
@@ -136,6 +137,7 @@ def list_folders(root: Path, rel: str) -> FolderList:
 
 def create_app(deps: Deps, cfg: Config) -> FastAPI:
     app = FastAPI(title="cull", description="Local photo culling: jobs, photos, decisions.")
+    install_metrics(app, deps)
 
     @app.get("/folders")
     def get_folders(path: str = "") -> FolderList:
