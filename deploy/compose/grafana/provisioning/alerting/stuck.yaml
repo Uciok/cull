@@ -1,0 +1,37 @@
+# Shown in Grafana only (user decision: no e-mail, push or desktop notifications).
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: cull
+    folder: cull
+    interval: 1m
+    rules:
+      - uid: cull-stuck
+        title: Zawieszona analiza
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: max(cull_jobs_stuck)
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: Analiza czeka, ale od kilkunastu minut nic się nie przetwarza.
+          description: >-
+            Sprawdź, czy worker działa (make ps / make logs) i czy Redis jest dostępny.
+            Logi workera: dashboard "Logi".

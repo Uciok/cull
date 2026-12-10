@@ -39,3 +39,18 @@ def test_photo_processed_counts_by_outcome() -> None:
 
 def test_stage_names() -> None:
     assert STAGES == ("preview", "analysis", "faces", "thumbnails", "storage", "record")
+
+
+def test_importing_worker_code_does_not_import_prometheus_client() -> None:
+    """prometheus_client fixes single- vs multi-process mode on its first import. In the worker
+    that must happen after Dramatiq sets PROMETHEUS_MULTIPROC_DIR, or every process keeps its
+    metrics in private memory and :9191 serves nothing."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, cull.metrics, cull.worker.actors;"
+        "print('prometheus_client' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"

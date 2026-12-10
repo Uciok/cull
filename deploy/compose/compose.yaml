@@ -12,6 +12,7 @@ x-app: &app
     CULL_REDIS_URL: redis://redis:6379/0
     CULL_S3_ENDPOINT: http://seaweedfs:8333
     CULL_S3_BUCKET: cull
+    CULL_STUCK_AFTER_MINUTES: ${CULL_STUCK_AFTER_MINUTES:-10}
 
 services:
   postgres:
@@ -57,6 +58,7 @@ services:
 
   api:
     <<: *app
+    command: ["uvicorn", "cull.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
     environment:
       <<: *app-env
       CULL_CONFIG: /config/config.toml
@@ -88,6 +90,9 @@ services:
     <<: *app
     command:
       ["dramatiq", "cull.worker.main", "--processes", "${WORKER_PROCESSES:-2}", "--threads", "1"]
+    environment:
+      <<: *app-env
+      dramatiq_prom_port: "9191"  # Dramatiq + cull worker metrics, scraped by Prometheus
     volumes:
       - ${PHOTOS_DIR:?set PHOTOS_DIR in .env}:/photos:ro
       - ./models:/models:ro
@@ -104,6 +109,61 @@ services:
       api:
         condition: service_healthy
 
+  # --- observability (M4): only Grafana is published, and only on 127.0.0.1 -------------------
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./deploy/compose/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+
+  loki:
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./deploy/compose/loki/config.yaml:/etc/loki/config.yaml:ro
+      - loki:/loki
+
+  alloy:
+    image: grafana/alloy:v1.22.1
+    restart: unless-stopped
+    command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./deploy/compose/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/przetwarzanie.json
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./deploy/compose/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/compose/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+
 volumes:
   pgdata:
   seaweed:
+  prometheus:
+  loki:
+  grafana:
