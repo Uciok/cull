@@ -258,3 +258,18 @@ def test_export_endpoint_409_and_counts(env: Env) -> None:
             "written": ["b.jpg"], "skipped_exists": ["c.jpg"], "skipped_error": [], "failed": [],
         },
     }  # fmt: skip
+
+
+def test_export_logs_counts(env: Env) -> None:
+    import io
+    import json
+
+    from cull.logs import configure_logging
+
+    buf = io.StringIO()
+    configure_logging("api", stream=buf)
+    job_id, _ = env.job(["a.jpg"], folder="Logged")
+    env.client.post(f"/jobs/{job_id}/export")
+    events = [json.loads(x) for x in buf.getvalue().splitlines()]
+    exported = [e for e in events if e.get("event") == "xmp_exported"]
+    assert exported and exported[-1]["written"] == 1 and exported[-1]["job_id"] == str(job_id)

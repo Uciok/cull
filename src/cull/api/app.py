@@ -33,12 +33,15 @@ from cull.db import Job, Override, Photo
 from cull.deps import Deps
 from cull.export import JobNotDone, export_job
 from cull.jobs import create_job, effective_label
+from cull.logs import get_logger
 from cull.models import Label
 from cull.paths import InvalidJobPath, JobFolderNotFound, resolve_job_path
 from cull.pipeline import discover
 from cull.worker.actors import prepare_job
 
 MAX_PAGE = 500
+
+log = get_logger("cull.api")
 
 _label_expr: ColumnElement[Any] = func.coalesce(Override.label, Photo.label)
 
@@ -185,6 +188,14 @@ def create_app(deps: Deps, cfg: Config) -> FastAPI:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "job not found") from e
             except JobNotDone as e:
                 raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
+        log.info(
+            "xmp_exported",
+            job_id=str(job_id),
+            written=len(r.written),
+            skipped_exists=len(r.skipped_exists),
+            skipped_error=len(r.skipped_error),
+            failed=len(r.failed),
+        )
         files = ExportFiles(
             written=r.written,
             skipped_exists=r.skipped_exists,

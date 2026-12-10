@@ -168,3 +168,57 @@ def test_access_log_is_json(client: TestClient) -> None:
     access = [x for x in lines if x.get("event") == "request"]
     assert access and access[-1]["route"] == "/jobs" and access[-1]["status"] == 200
     assert isinstance(access[-1]["ms"], int | float)
+
+
+def test_unhandled_errors_are_counted_as_500(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    app = create_app(_deps(sessions, tmp_path, lambda: {}), Config())
+
+    @app.get("/boom/{item}")
+    def boom(item: str) -> None:
+        raise RuntimeError("kaboom")
+
+    with TestClient(app, raise_server_exceptions=False) as c:
+        assert c.get("/boom/1").status_code == 500
+        text = c.get("/metrics").text
+    assert (
+        _value(text, "cull_http_requests_total", method="GET", route="/boom/{item}", status="500")
+        == 1
+    )
+
+
+def test_nested_folders_count_each_photo_once(
+    client: TestClient, sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    (tmp_path / "2024" / "trip").mkdir(parents=True)
+    files = [tmp_path / "2024" / "trip" / "a.jpg", tmp_path / "2024" / "b.jpg"]
+    with sessions() as s:
+        parent = create_job(s, "2024", Config())
+        ids = register_photos(s, parent, tmp_path / "2024", files, {})
+        for pid in ids:
+            record_photo(s, pid, PhotoOutcome(Metrics(80, 0, 0, 0, 0), None, None, None, None))
+        finalize_job_rows(s, parent)
+    _job(sessions, tmp_path, "2024/trip", [2.0])  # same file as 2024/trip/a.jpg? no: p0.jpg
+    text = client.get("/metrics").text
+    total = sum(
+        _value(text, "cull_photo_decisions", label=lb, source="auto") or 0
+        for lb in ("keep", "maybe", "reject")
+    )
+    assert total == 3  # a.jpg and b.jpg from 2024, p0.jpg from 2024/trip
+
+
+def test_nested_folder_reanalysis_replaces_the_parent_row(
+    client: TestClient, sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    (tmp_path / "2024" / "trip").mkdir(parents=True)
+    file = tmp_path / "2024" / "trip" / "p0.jpg"
+    with sessions() as s:
+        parent = create_job(s, "2024", Config())
+        (pid,) = register_photos(s, parent, tmp_path / "2024", [file], {})
+        record_photo(s, pid, PhotoOutcome(Metrics(80, 0, 0, 0, 0), None, None, None, None))
+        finalize_job_rows(s, parent)
+    _job(sessions, tmp_path, "2024/trip", [2.0])  # the same file, analysed again: reject
+    text = client.get("/metrics").text
+    assert _value(text, "cull_photo_decisions", label="keep", source="auto") == 0
+    assert _value(text, "cull_photo_decisions", label="reject", source="auto") == 1

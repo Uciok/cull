@@ -4,8 +4,8 @@ Business definitions live here as tested code (ADR 0009):
 - stuck: work is waiting (an active job exists) but no job at all has made progress for the
   threshold. System-wide on purpose: retried photos of one job wait in the shared FIFO queue
   behind the next job's photos, and a dead worker leaves jobs `queued` forever.
-- decisions and corrections: counted over the latest finished job of each folder, so analysing
-  a folder again never double-counts.
+- decisions and corrections: each file counted once, from its latest finished analysis, so
+  re-analysing a folder (or a subfolder of one) never double-counts.
 """
 
 from __future__ import annotations
@@ -98,22 +98,24 @@ class AppCollector(Collector):
         stuck.add_metric([], stuck_jobs(active, last, self.now(), self.deps.settings.stuck_after))
         yield stuck
 
-        latest = (
-            select(Job.id)
-            .where(Job.status == "done")
-            .ext(distinct_on(Job.path))
-            .order_by(Job.path, Job.created_at.desc())
-            .subquery()
+        # Each file once, from its most recent finished analysis: re-running a folder, or
+        # analysing "2024" and then "2024/trip", never counts the same photo twice.
+        latest_per_file = (
+            select(Photo.id)
+            .join(Job, Job.id == Photo.job_id)
+            .where(Job.status == "done", Photo.label.is_not(None))
+            .ext(distinct_on(Photo.photo_path))
+            .order_by(Photo.photo_path, Job.created_at.desc())
         )
         photos = (
             select(Photo.label.label("auto"), Override.label.label("manual"))
             .outerjoin(Override, Override.photo_path == Photo.photo_path)
-            .where(Photo.job_id.in_(select(latest.c.id)), Photo.label.is_not(None))
+            .where(Photo.id.in_(latest_per_file))
             .subquery()
         )
         decisions = GaugeMetricFamily(
             "cull_photo_decisions",
-            "Decisions in the latest finished job of each folder.",
+            "Decisions per file, from its latest finished analysis.",
             labels=["label", "source"],
         )
         auto: dict[str, int] = dict(
@@ -164,21 +166,24 @@ def install(app: FastAPI, deps: Deps) -> None:
     @app.middleware("http")
     async def observe(request: Request, call_next: RequestResponseEndpoint) -> Response:
         start = time.perf_counter()
-        response = await call_next(request)
-        route_obj = request.scope.get("route")
-        route = getattr(route_obj, "path", "unmatched")
-        if route not in SKIPPED_ROUTES:
-            seconds = time.perf_counter() - start
-            requests.labels(request.method, route, str(response.status_code)).inc()
-            latency.labels(request.method, route).observe(seconds)
-            log.info(
-                "request",
-                method=request.method,
-                route=route,
-                status=response.status_code,
-                ms=round(seconds * 1000, 1),
-            )
-        return response
+        status = 500  # an unhandled exception is still a request, and the one that matters most
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            route = getattr(request.scope.get("route"), "path", "unmatched")
+            if route not in SKIPPED_ROUTES:
+                seconds = time.perf_counter() - start
+                requests.labels(request.method, route, str(status)).inc()
+                latency.labels(request.method, route).observe(seconds)
+                log.info(
+                    "request",
+                    method=request.method,
+                    route=route,
+                    status=status,
+                    ms=round(seconds * 1000, 1),
+                )
 
     @app.get("/metrics", include_in_schema=False)
     def metrics() -> Response:
