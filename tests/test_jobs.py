@@ -127,3 +127,23 @@ def test_effective_label_prefers_override() -> None:
     assert effective_label(auto, None) == "keep"
     assert effective_label(pending, o) == "reject"
     assert effective_label(pending, None) is None
+
+
+def test_touch_job_moves_updated_at(sessions: sessionmaker[Session], tmp_path: Path) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from cull.db import Job as JobRow
+    from cull.jobs import touch_job
+
+    job_id, _ = _job_with_photos(sessions, tmp_path, ["a.jpg"])
+    with sessions() as s:
+        s.execute(
+            update(JobRow)
+            .where(JobRow.id == job_id)
+            .values(updated_at=datetime.now(UTC) - timedelta(hours=1))
+        )
+        s.commit()
+        touch_job(s, job_id)
+    assert _job(sessions, job_id).updated_at > datetime.now(UTC) - timedelta(minutes=1)

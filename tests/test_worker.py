@@ -253,3 +253,54 @@ def test_photo_that_keeps_killing_the_worker_is_recorded_as_error(
     p = _photos(sessions, job)["a.jpg"]
     assert (p.status, p.label) == ("error", "maybe")
     assert "crashed" in (p.error or "")
+
+
+def _stage_count(name: str) -> float:
+    from prometheus_client import REGISTRY
+
+    return REGISTRY.get_sample_value("cull_stage_seconds_count", {"stage": name}) or 0.0
+
+
+def _outcome_count(outcome: str) -> float:
+    from prometheus_client import REGISTRY
+
+    sample = REGISTRY.get_sample_value("cull_photos_processed_total", {"outcome": outcome})
+    return sample or 0.0
+
+
+def test_worker_run_records_stages_and_outcomes(
+    sessions: sessionmaker[Session], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    worker: dramatiq.Worker, scene_img: np.ndarray,
+) -> None:  # fmt: skip
+    folder = tmp_path / FOLDER
+    folder.mkdir()
+    cv2.imwrite(str(folder / "good.jpg"), scene_img)
+    (folder / "bad.jpg").write_bytes(b"garbage")
+    _setup(sessions, tmp_path, monkeypatch, MemoryStorage())
+    before = {
+        s: _stage_count(s) for s in ("preview", "analysis", "thumbnails", "storage", "record")
+    }
+    done, errors = _outcome_count("done"), _outcome_count("error")
+
+    _run_job(sessions)
+
+    after = {s: _stage_count(s) - before[s] for s in before}
+    assert after == {"preview": 2, "analysis": 1, "thumbnails": 1, "storage": 1, "record": 2}
+    assert (_outcome_count("done") - done, _outcome_count("error") - errors) == (1, 1)
+
+
+def test_prepare_touches_job_after_scan_and_exif(
+    sessions: sessionmaker[Session], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    worker: dramatiq.Worker, scene_img: np.ndarray,
+) -> None:  # fmt: skip
+    folder = tmp_path / FOLDER
+    folder.mkdir()
+    cv2.imwrite(str(folder / "a.jpg"), scene_img)
+    _setup(sessions, tmp_path, monkeypatch, MemoryStorage())
+    calls: list[object] = []
+    real = actors.touch_job
+    monkeypatch.setattr(actors, "touch_job", lambda s, j: (calls.append(j), real(s, j)))
+
+    _run_job(sessions)
+
+    assert len(calls) == 2
