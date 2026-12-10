@@ -48,9 +48,6 @@ def test_importing_worker_code_does_not_import_prometheus_client() -> None:
     import subprocess
     import sys
 
-    code = (
-        "import sys, cull.metrics, cull.worker.actors;"
-        "print('prometheus_client' in sys.modules)"
-    )
+    code = "import sys, cull.metrics, cull.worker.actors;print('prometheus_client' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
