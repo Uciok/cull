@@ -19,28 +19,47 @@ server:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 768Mi }
 
-# Replace the chart's catch-all jobs with one: cull pods that opt in via prometheus.io/* annotations.
-serverFiles:
-  prometheus.yml:
-    scrape_configs:
-      - job_name: cull
-        kubernetes_sd_configs:
-          - role: pod
-            namespaces:
-              names: [cull]
-        relabel_configs:
-          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
-            action: keep
-            regex: "true"
-          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
-            action: replace
-            regex: ([^:]+)(?::\d+)?;(\d+)
-            replacement: $1:$2
-            target_label: __address__
-          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
-            action: replace
-            target_label: __metrics_path__
-          - source_labels: [__meta_kubernetes_pod_label_app]
-            target_label: job
-          - source_labels: [__meta_kubernetes_pod_name]
-            target_label: pod
+# Only our job: the chart's default jobs would scrape the same annotated pods again (double counts).
+scrapeConfigs:
+  prometheus:
+    enabled: false
+  kubernetes-api-servers:
+    enabled: false
+  kubernetes-nodes:
+    enabled: false
+  kubernetes-nodes-cadvisor:
+    enabled: false
+  kubernetes-service-endpoints:
+    enabled: false
+  kubernetes-service-endpoints-slow:
+    enabled: false
+  prometheus-pushgateway:
+    enabled: false
+  kubernetes-services:
+    enabled: false
+  kubernetes-pods:
+    enabled: false
+  kubernetes-pods-slow:
+    enabled: false
+  # cull pods that opt in via prometheus.io/* annotations; job = the pod's app label (api, worker).
+  cull:
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [cull]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+        action: keep
+        regex: "true"
+      - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        action: replace
+        regex: ([^:]+)(?::\d+)?;(\d+)
+        replacement: $1:$2
+        target_label: __address__
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+        action: replace
+        target_label: __metrics_path__
+      - source_labels: [__meta_kubernetes_pod_label_app]
+        target_label: job
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod

@@ -33,5 +33,5 @@ groups:
         annotations:
           summary: Analiza czeka, ale od kilkunastu minut nic się nie przetwarza.
           description: >-
-            Sprawdź, czy worker działa (make ps / make logs) i czy Redis jest dostępny.
-            Logi workera: dashboard "Logi".
+            Sprawdź, czy worker działa i czy Redis jest dostępny. Logi workera: dashboard
+            "Logi" (compose) albo kubectl -n cull logs deploy/worker (k3s).

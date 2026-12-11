@@ -1,5 +1,5 @@
 .PHONY: install test test-db lint fmt models up down logs ps eval ui-install ui-dev ui-test \
-	k8s-tools k8s-check k8s-demo-photos k8s-vm k8s-provision k8s-deploy
+	k8s-tools k8s-check k8s-demo-photos k8s-vm k8s-provision k8s-deploy k8s-up k8s-down k8s-status
 
 FACE_MODEL_URL := https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 YUNET_URL := https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
@@ -120,5 +120,24 @@ k8s-provision:
 # cull, Prometheus and Grafana as Helm releases (images pinned in infra/tofu/images.auto.tfvars).
 k8s-deploy:
 	tofu -chdir=infra/tofu init -input=false
-	tofu -chdir=infra/tofu apply -input=false -auto-approve
+	@tofu -chdir=infra/tofu apply -input=false -auto-approve || { \
+		echo; echo "apply failed. Pods:"; KUBECONFIG=$(KUBECONFIG_K8S) kubectl -n cull get pods; \
+		echo "ImagePullBackOff? The GHCR packages cull and cull-ui must be public (README)."; \
+		exit 1; }
+
+# The whole demo: demo photos (unless PHOTOS_DIR is set) -> VM -> k3s -> cull + observability.
+k8s-up: k8s-check
+	@if [ -z "$(PHOTOS_DIR)" ]; then $(MAKE) --no-print-directory k8s-demo-photos; fi
+	@$(MAKE) --no-print-directory k8s-vm k8s-provision k8s-deploy
+	@echo "ui:      http://127.0.0.1:18080"
+	@echo "grafana: http://127.0.0.1:13000"
+	@echo "kubectl: export KUBECONFIG=$(KUBECONFIG_K8S)"
+
+# Removes the VM with all its data, the kubeconfig and the OpenTofu state. Keeps caches.
+k8s-down:
+	-limactl delete --force cull
+	rm -rf $(K8S_DIR) infra/tofu/terraform.tfstate infra/tofu/terraform.tfstate.backup
+
+k8s-status:
+	KUBECONFIG=$(KUBECONFIG_K8S) kubectl get pods -A
 
