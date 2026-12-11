@@ -145,6 +145,45 @@ jobs:
       - name: Grafana dashboards are valid JSON
         run: for f in deploy/compose/grafana/dashboards/*.json; do python3 -m json.tool "$f" > /dev/null; done
 
+  k8s-config:
+    # Static checks of the k3s demo (M6): charts, OpenTofu, Ansible. No cluster in CI.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.11
+          tofu_wrapper: false
+
+      - name: Install kubeconform 0.8.0 (checksum-verified)
+        run: |
+          curl -sSLo kubeconform.tar.gz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          echo "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  kubeconform.tar.gz" | sha256sum -c -
+          tar -xzf kubeconform.tar.gz kubeconform
+          sudo mv kubeconform /usr/local/bin/
+
+      - name: Helm charts (lint, schema, read-only rules)
+        run: deploy/helm/check.sh
+
+      - name: OpenTofu
+        run: |
+          tofu -chdir=infra/tofu init -backend=false -input=false
+          tofu -chdir=infra/tofu fmt -check -recursive
+          tofu -chdir=infra/tofu validate
+
+      - name: Ansible
+        working-directory: infra/ansible
+        run: |
+          uvx --python 3.13 --with ansible-core==2.22.1 ansible-lint@26.11.1 .
+          uvx --python 3.13 --from ansible-core==2.22.1 ansible-playbook --syntax-check -i hosts.yml site.yml
+
   image:
     runs-on: ubuntu-24.04
     steps:
