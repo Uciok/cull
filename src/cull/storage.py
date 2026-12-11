@@ -55,6 +55,9 @@ class MemoryStorage:
         return self.objects[key]
 
 
+_ALREADY_THERE = {"BucketAlreadyOwnedByYou", "BucketAlreadyExists"}
+
+
 class S3Storage:
     """S3 API client; in compose it talks to SeaweedFS on the internal network."""
 
@@ -73,7 +76,12 @@ class S3Storage:
         try:
             self.client.head_bucket(Bucket=self.bucket)
         except ClientError:
-            self.client.create_bucket(Bucket=self.bucket)
+            try:
+                self.client.create_bucket(Bucket=self.bucket)
+            except ClientError as e:
+                # api and worker start together: losing the create race is fine.
+                if e.response.get("Error", {}).get("Code") not in _ALREADY_THERE:
+                    raise
 
     def put(self, key: str, data: bytes) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType="image/jpeg")
