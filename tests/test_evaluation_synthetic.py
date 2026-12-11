@@ -102,3 +102,14 @@ def test_demo_set_idempotent(tmp_path: Path) -> None:
 def test_cli_demo_set(tmp_path: Path) -> None:
     assert main(["demo-set", "--out", str(tmp_path)]) == 0
     assert (tmp_path / "Demo" / "sharp.jpg").is_file()
+
+
+@needs_exiftool
+def test_demo_set_refuses_foreign_files(tmp_path: Path) -> None:
+    foreign = tmp_path / "Demo" / "sharp.jpg"
+    foreign.parent.mkdir()
+    foreign.write_bytes(b"a real photo")
+    with pytest.raises(FileExistsError, match="not a cull demo folder"):
+        write_demo_set(tmp_path)
+    assert foreign.read_bytes() == b"a real photo"
+    assert sorted(p.name for p in foreign.parent.iterdir()) == ["sharp.jpg"]
