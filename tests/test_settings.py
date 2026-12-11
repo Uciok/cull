@@ -19,6 +19,7 @@ def test_defaults() -> None:
     assert s.config_path is None
     assert s.export_root == Path("/export")
     assert s.stuck_after.total_seconds() == 600
+    assert s.export_enabled is True
 
 
 def test_reads_values() -> None:
@@ -35,3 +36,21 @@ def test_reads_values() -> None:
     assert s.s3_endpoint == "http://seaweedfs:8333"
     assert s.config_path == Path("/config/config.toml")
     assert s.photos_root == Path("/tmp/p")
+
+
+@pytest.mark.parametrize("value", ["false", "0", "NO"])
+def test_export_can_be_disabled(value: str) -> None:
+    s = load_settings({"CULL_DATABASE_URL": "db", "CULL_EXPORT_ENABLED": value})
+    assert s.export_enabled is False
+
+
+@pytest.mark.parametrize("value", ["true", "1", "Yes", " on "])
+def test_export_enabled_values(value: str) -> None:
+    s = load_settings({"CULL_DATABASE_URL": "db", "CULL_EXPORT_ENABLED": value})
+    assert s.export_enabled is True
+
+
+@pytest.mark.parametrize("value", ["", "flase", "disabled"])
+def test_export_switch_rejects_unknown_values(value: str) -> None:
+    with pytest.raises(ValueError, match="CULL_EXPORT_ENABLED"):
+        load_settings({"CULL_DATABASE_URL": "db", "CULL_EXPORT_ENABLED": value})

@@ -2,6 +2,7 @@
 
 python -m cull.evaluation db         reviewed folders in Postgres (`make eval`, local only)
 python -m cull.evaluation synthetic  generated set with known answers (CI regression gate)
+python -m cull.evaluation demo-set   write the demo photos (with EXIF times) for the k3s demo
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from cull.config import Config
 from cull.db import make_sessionmaker
 from cull.evaluation.report import Pair, evaluate, to_markdown
 from cull.evaluation.source import reviewed_pairs
-from cull.evaluation.synthetic import check_gate, write_synthetic_set
+from cull.evaluation.synthetic import check_gate, write_demo_set, write_synthetic_set
 from cull.faces import FaceDetector
 from cull.pipeline import run
 from cull.settings import load_settings
@@ -78,6 +79,8 @@ def _parser() -> argparse.ArgumentParser:
     syn.add_argument("--no-faces", action="store_true", help="skip face detection")
     syn.add_argument("--baseline", type=Path, required=True, help='JSON {"agreement": 0..1}')
     syn.add_argument("--summary", type=Path, help="append the Markdown report to this file")
+    demo = sub.add_parser("demo-set", help="write demo photos into OUT/Demo")
+    demo.add_argument("--out", type=Path, required=True)
     return p
 
 
@@ -85,6 +88,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.mode == "db":
         return _db()
+    if args.mode == "demo-set":
+        files = write_demo_set(args.out)
+        print(f"{len(files)} demo photos in {args.out / 'Demo'}")
+        return 0
     return _synthetic(args.models, args.no_faces, args.baseline, args.summary)
 
 

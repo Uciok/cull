@@ -42,3 +42,35 @@ def test_photo_storage_keys() -> None:
         f"jobs/{job}/{photo}/thumb.jpg",
         f"jobs/{job}/{photo}/preview.jpg",
     )
+
+
+def test_ensure_bucket_tolerates_a_concurrent_create() -> None:
+    """api and worker start together; the one that loses the create race must not crash."""
+    from botocore.stub import Stubber
+
+    from cull.storage import S3Storage
+
+    s = S3Storage("http://s3.invalid:8333", "cull", "k", "s")
+    with Stubber(s.client) as stub:
+        stub.add_client_error("head_bucket", http_status_code=404, service_error_code="404")
+        stub.add_client_error(
+            "create_bucket", http_status_code=409, service_error_code="BucketAlreadyOwnedByYou"
+        )
+        s.ensure_bucket()
+        stub.assert_no_pending_responses()
+
+
+def test_ensure_bucket_still_raises_other_errors() -> None:
+    from botocore.exceptions import ClientError
+    from botocore.stub import Stubber
+
+    from cull.storage import S3Storage
+
+    s = S3Storage("http://s3.invalid:8333", "cull", "k", "s")
+    with Stubber(s.client) as stub:
+        stub.add_client_error("head_bucket", http_status_code=404, service_error_code="404")
+        stub.add_client_error(
+            "create_bucket", http_status_code=403, service_error_code="AccessDenied"
+        )
+        with pytest.raises(ClientError):
+            s.ensure_bucket()

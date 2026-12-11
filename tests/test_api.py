@@ -273,3 +273,21 @@ def test_export_logs_counts(env: Env) -> None:
     events = [json.loads(x) for x in buf.getvalue().splitlines()]
     exported = [e for e in events if e.get("event") == "xmp_exported"]
     assert exported and exported[-1]["written"] == 1 and exported[-1]["job_id"] == str(job_id)
+
+
+def test_export_disabled_writes_nothing(env: Env, tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from cull.db import Job
+
+    job_id, _ = env.job(["a.jpg"], folder="Off")
+    settings = replace(env.deps.settings, export_enabled=False)
+    deps = replace(env.deps, settings=settings)
+    with TestClient(create_app(deps, Config())) as client:
+        r = client.post(f"/jobs/{job_id}/export")
+    assert r.status_code == 403
+    assert r.json()["detail"] == "export is disabled in this environment"
+    assert list(env.root.rglob("*.xmp")) == []
+    with env.sessions() as s:
+        job = s.get(Job, job_id)
+        assert job is not None and job.reviewed_at is None
