@@ -62,7 +62,11 @@ ps:
 # Report on folders exported from the UI; stays on this machine (out/ is gitignored).
 eval:
 	@mkdir -p out
-	$(COMPOSE) exec -T api python -m cull.evaluation db | tee out/eval-$$(date +%Y-%m-%d).md
+	@# Write to a temp file and keep it only on success: a failed run must not exit 0 or
+	@# blank today's earlier report.
+	$(COMPOSE) exec -T api python -m cull.evaluation db > out/.eval.tmp \
+		&& mv out/.eval.tmp out/eval-$$(date +%Y-%m-%d).md \
+		&& cat out/eval-$$(date +%Y-%m-%d).md
 
 # --- ui (Vue) ----------------------------------------------------------------------------------
 # Runs on Node 22 LTS via npx, whatever Node the machine has (the toolchain needs >=22.18).
