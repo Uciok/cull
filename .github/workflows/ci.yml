@@ -1,16 +1,23 @@
 name: CI
 
+# PR checks. release.yml calls this workflow on main and v* tags before publishing (ADR 0010).
+# The job ids are required status checks on main: do not rename them.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A newer PR push supersedes the old run; release runs must finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Pinned by digest: trivy-action tags and trivy 0.69.4-0.69.6 were hijacked in March 2026
+  # (GHSA-69fq-xp46-6x23). Bump version and digest together.
+  TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
 
 jobs:
   lint-test:
@@ -28,9 +35,9 @@ jobs:
     env:
       CULL_TEST_DATABASE_URL: postgresql+psycopg://postgres:cull@localhost:5432/cull_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           enable-cache: true
 
@@ -45,7 +52,7 @@ jobs:
         run: uv sync --locked
 
       - name: Cache face model
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: models
           key: face-models-landmarker-f16-v1-yunet-2023mar
@@ -62,15 +69,47 @@ jobs:
           uv run pytest -rs 2>&1 | tee pytest.log
           ! grep -q "CULL_TEST_DATABASE_URL not set" pytest.log
 
+  eval:
+    # Regression gate on a synthetic set with known answers; real photos never reach CI.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          enable-cache: true
+
+      - name: Install system packages
+        run: >-
+          sudo apt-get update &&
+          sudo apt-get install -y --no-install-recommends libegl1 libgles2
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Cache face model
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: models
+          key: face-models-landmarker-f16-v1-yunet-2023mar
+
+      - name: Download face model
+        run: make models
+
+      - name: Synthetic evaluation
+        run: >-
+          uv run python -m cull.evaluation synthetic --models models
+          --baseline eval/baseline.json --summary "$GITHUB_STEP_SUMMARY"
+
   ui:
     runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: ui
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ui/.nvmrc
           cache: npm
@@ -85,7 +124,7 @@ jobs:
   observability-config:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Prometheus config
         run: >-
@@ -103,9 +142,9 @@ jobs:
   image:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Build images (no push; publishing comes in M5)
+      - name: Build images (amd64, not pushed; release.yml publishes)
         run: |
           docker build -t cull:ci .
           docker build -t cull-ui:ci ui
@@ -113,4 +152,32 @@ jobs:
       - name: Smoke-test imports and system libraries
         run: >-
           docker run --rm cull:ci python -c
-          "import cv2, mediapipe, rawpy, dramatiq, cull.api.app, cull.worker.actors"
+          "import cv2, mediapipe, rawpy, dramatiq, cull.api.app, cull.worker.actors, cull.evaluation.__main__"
+
+      - name: Trivy DB cache key
+        id: day
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Trivy DB
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ steps.day.outputs.date }}
+          restore-keys: trivy-db-
+
+      - name: Scan images (fail on fixable CRITICAL)
+        run: |
+          mkdir -p ~/.cache/trivy
+          ignore=()
+          if [ -f .trivyignore ]; then ignore=(-v "$PWD/.trivyignore:/.trivyignore:ro" --env TRIVY_IGNOREFILE=/.trivyignore); fi
+          status=0
+          for img in cull:ci cull-ui:ci; do
+            echo "### Trivy: $img" >> "$GITHUB_STEP_SUMMARY"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$HOME/.cache/trivy:/root/.cache/trivy" "${ignore[@]}" "$TRIVY_IMAGE" \
+              image --quiet --severity CRITICAL --ignore-unfixed --exit-code 1 --format table "$img" \
+              > trivy.txt 2>&1 || status=1
+            cat trivy.txt
+            { echo '```'; cat trivy.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit "$status"
