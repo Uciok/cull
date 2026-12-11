@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from cull.config import config_from_dict
@@ -67,4 +67,6 @@ def export_job(s: Session, job_id: UUID, export_root: Path) -> ExportResult:
             result.written.append(photo.rel_path)
         else:
             result.skipped_exists.append(photo.rel_path)
+    job.reviewed_at = func.now()  # exporting means the review is finished (ADR 0011)
+    s.commit()
     return result

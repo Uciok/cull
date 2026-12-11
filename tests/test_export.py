@@ -1,12 +1,14 @@
 import unicodedata
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 from cull.config import Config
-from cull.db import Override
+from cull.db import Job, Override
 from cull.export import JobNotDone, export_job
 from cull.jobs import PhotoOutcome, create_job, finalize_job_rows, record_photo, register_photos
 from cull.models import Metrics
@@ -121,3 +123,39 @@ def test_unwritable_folder_is_reported_not_fatal(
     assert result.written == ["b.jpg"]
     assert [path for path, _ in result.failed] == ["locked/a.jpg"]
     assert "Permission denied" in result.failed[0][1]
+
+
+def _reviewed_at(sessions: sessionmaker[Session], job_id: UUID) -> datetime | None:
+    with sessions() as s:
+        job = s.get(Job, job_id)
+        assert job is not None
+        return job.reviewed_at
+
+
+def test_export_stamps_reviewed(sessions: sessionmaker[Session], tmp_path: Path) -> None:
+    job_id, _ = _job(sessions, tmp_path, ["a.jpg"])
+    with sessions() as s:
+        export_job(s, job_id, tmp_path)
+    assert _reviewed_at(sessions, job_id) is not None
+
+
+def test_reexport_refreshes_reviewed(sessions: sessionmaker[Session], tmp_path: Path) -> None:
+    job_id, _ = _job(sessions, tmp_path, ["a.jpg"])
+    with sessions() as s:
+        export_job(s, job_id, tmp_path)
+        s.execute(
+            update(Job).where(Job.id == job_id).values(reviewed_at=datetime(2020, 1, 1, tzinfo=UTC))
+        )
+        s.commit()
+    with sessions() as s:
+        result = export_job(s, job_id, tmp_path)  # every .xmp exists now: nothing written
+    assert result.skipped_exists == ["a.jpg"]
+    stamp = _reviewed_at(sessions, job_id)
+    assert stamp is not None and stamp.year > 2020
+
+
+def test_failed_export_does_not_stamp(sessions: sessionmaker[Session], tmp_path: Path) -> None:
+    job_id, _ = _job(sessions, tmp_path, ["a.jpg"], finalize=False)
+    with sessions() as s, pytest.raises(JobNotDone):
+        export_job(s, job_id, tmp_path)
+    assert _reviewed_at(sessions, job_id) is None

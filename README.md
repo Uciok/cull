@@ -16,7 +16,7 @@ Photos never leave the machine and originals are never modified.
 | M2 — API + queue + workers (docker compose) | ✅ `make up` |
 | M3 — Vue review UI | ✅ `make up` → http://127.0.0.1:8080 |
 | M4 — Prometheus / Grafana / Loki | ✅ `make up` → http://127.0.0.1:3000 |
-| M5 — Full CI/CD + evaluation | planned |
+| M5 — Full CI/CD + evaluation | ✅ images on GHCR · `make eval` |
 | M6 — k3s + Ansible + OpenTofu | planned |
 | M7 — Local vision model (Ollama) | planned |
 
@@ -125,6 +125,40 @@ UI development: `make ui-install`, then `make ui-dev` (Vite on <http://localhost
 The alert **Zawieszona analiza** turns red in Grafana when analyses are waiting but nothing has
 progressed for `CULL_STUCK_AFTER_MINUTES` (default 10). It notifies nothing outside Grafana. The
 raw metrics are at `http://127.0.0.1:8000/metrics` (see [ADR 0009](docs/adr/0009-self-instrumented-metrics.md)).
+
+## Evaluation
+
+How often is cull wrong compared with you? Review a folder in the UI, correct what you disagree
+with, then **export the XMP**. Exporting marks the folder as reviewed, and a photo you did not
+correct counts as agreement. Then, with the stack running:
+
+```bash
+make eval    # prints the report and saves out/eval-<date>.md (stays on this machine)
+```
+
+The report lists **rescued rejects** first (cull said reject, you kept it: the error that can
+lose a photo), then **rejected keeps** (cull kept what you rejected), the confusion matrix,
+per-label precision/recall and the overall agreement. It never changes thresholds; tune
+`config.toml` yourself. Details and the blind spot: [ADR 0011](docs/adr/0011-ground-truth-from-ui-corrections.md).
+
+## CI/CD
+
+- **`ci.yml`** runs on every PR: lint and tests (with Postgres), UI checks, observability config
+  checks, the image build with a Trivy scan, and the synthetic evaluation. Trivy fails the build
+  on fixable CRITICAL vulnerabilities. The eval fails if cull rejects a photo it should keep, or
+  if agreement on the synthetic set drops below `eval/baseline.json`. These checks are required to
+  merge into `main`.
+- **`release.yml`** runs on `main` and on `v*` tags. It re-runs the checks, builds each
+  architecture on its own native runner, pushes by digest, scans each digest, and only then tags
+  a multi-arch image with an SBOM and provenance:
+
+```bash
+docker pull ghcr.io/uciok/cull:main      # api, worker, migrations (linux/arm64 + linux/amd64)
+docker pull ghcr.io/uciok/cull-ui:main   # review UI
+```
+
+Tags: `main` and `sha-<commit>` for every merge; `X.Y.Z` and `latest` for a `vX.Y.Z` tag.
+Actions are pinned by commit SHA and Trivy by digest ([ADR 0010](docs/adr/0010-two-workflows-native-multiarch.md)).
 
 ## Development
 

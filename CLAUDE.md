@@ -24,6 +24,7 @@ Roadmap and decisions: `docs/adr/`, milestone plans in `docs/superpowers/plans/`
 - `make models` — download the face models, YuNet + MediaPipe (once)
 - `make test-db` — throwaway Postgres; tests need `CULL_TEST_DATABASE_URL` (it prints it)
 - `make up` / `down` / `logs` / `ps` — docker compose stack (`deploy/compose/compose.yaml`)
+- `make eval` — evaluation report on reviewed (exported) folders; needs the stack running
 - `make ui-install` / `ui-dev` / `ui-test` — Vue UI in `ui/` (Node 22 via npx; local Node may differ)
 
 ## Services (M2)
@@ -45,3 +46,15 @@ Roadmap and decisions: `docs/adr/`, milestone plans in `docs/superpowers/plans/`
 - Worker code must not import `prometheus_client` at module level (multiprocess mode, ADR 0009).
 - Application metric definitions (stuck, decisions, corrections) are tested code in
   `cull.api.metrics`, not SQL/PromQL only.
+
+## CI/CD and evaluation (M5)
+- `ci.yml` = checks (PRs, `workflow_call`); `release.yml` = publishing. Only release build/publish
+  jobs get `packages: write` (ADR 0010).
+- Pin every action by commit SHA (`# vX.Y.Z` comment) and Trivy/actionlint images by digest.
+  Never reference a bare tag.
+- `ci.yml` job ids are required checks on `main`: never rename them.
+- Images are tagged only after Trivy passes on their digest. Fix fixable CRITICALs by bumping the
+  base image first; `.trivyignore` entries need a reason and an `exp:` date.
+- Eval counting lives in `cull.evaluation.report` (pure, tested). Real eval data never goes to CI
+  or the repo; CI uses only `cull.evaluation.synthetic`.
+- Export sets `jobs.reviewed_at`; evaluation reads only reviewed jobs (ADR 0011).
