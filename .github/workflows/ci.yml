@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# bash -eo pipefail: a failing command before `| tee` must fail the step.
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   # A newer PR push supersedes the old run; release runs must finish.
@@ -105,6 +110,7 @@ jobs:
     runs-on: ubuntu-24.04
     defaults:
       run:
+        shell: bash
         working-directory: ui
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -70,6 +74,17 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image.name }}-${{ matrix.platform.slug }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image.name }}-${{ matrix.platform.slug }}
 
+      - name: Trivy DB cache key
+        id: day
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Trivy DB
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ matrix.platform.slug }}-${{ steps.day.outputs.date }}
+          restore-keys: trivy-db-${{ matrix.platform.slug }}-
+
       - name: Scan the digest (gate before any tag exists)
         env:
           TRIVY_USERNAME: ${{ github.actor }}
@@ -79,7 +94,9 @@ jobs:
           ignore=()
           if [ -f .trivyignore ]; then ignore=(-v "$PWD/.trivyignore:/.trivyignore:ro" --env TRIVY_IGNOREFILE=/.trivyignore); fi
           set -o pipefail
-          docker run --rm --env TRIVY_USERNAME --env TRIVY_PASSWORD "${ignore[@]}" "$TRIVY_IMAGE" \
+          mkdir -p ~/.cache/trivy
+          docker run --rm --env TRIVY_USERNAME --env TRIVY_PASSWORD "${ignore[@]}" \
+            -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" \
             image --quiet --platform "${{ matrix.platform.arch }}" \
             --severity CRITICAL --ignore-unfixed --exit-code 1 --format table "$REF" | tee trivy.txt
           { echo "### Trivy: $REF"; echo '```'; cat trivy.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
