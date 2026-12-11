@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
+_FALSE = {"false", "0", "no"}
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -21,6 +23,7 @@ class Settings:
     config_path: Path | None
     export_root: Path  # writable mount of the photos folder, used only to create .xmp
     stuck_after: timedelta  # no progress for this long while jobs wait -> "stuck" (alert)
+    export_enabled: bool = True  # False where photos are read-only everywhere (k3s demo)
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
@@ -39,4 +42,5 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         config_path=Path(config) if config else None,
         export_root=Path(env.get("CULL_EXPORT_ROOT", "/export")),
         stuck_after=timedelta(minutes=float(env.get("CULL_STUCK_AFTER_MINUTES", "10"))),
+        export_enabled=env.get("CULL_EXPORT_ENABLED", "true").strip().lower() not in _FALSE,
     )
