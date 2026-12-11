@@ -25,6 +25,7 @@ Roadmap and decisions: `docs/adr/`, milestone plans in `docs/superpowers/plans/`
 - `make test-db` — throwaway Postgres; tests need `CULL_TEST_DATABASE_URL` (it prints it)
 - `make up` / `down` / `logs` / `ps` — docker compose stack (`deploy/compose/compose.yaml`)
 - `make eval` — evaluation report on reviewed (exported) folders; needs the stack running
+- `make k8s-up` / `k8s-down` / `k8s-status` — the k3s demo (Lima + Ansible + OpenTofu + Helm)
 - `make ui-install` / `ui-dev` / `ui-test` — Vue UI in `ui/` (Node 22 via npx; local Node may differ)
 
 ## Services (M2)
@@ -58,3 +59,13 @@ Roadmap and decisions: `docs/adr/`, milestone plans in `docs/superpowers/plans/`
 - Eval counting lives in `cull.evaluation.report` (pure, tested). Real eval data never goes to CI
   or the repo; CI uses only `cull.evaluation.synthetic`.
 - Export sets `jobs.reviewed_at`; evaluation reads only reviewed jobs (ADR 0011).
+
+## k3s demo (M6)
+- Layers: Lima (VM) → Ansible (k3s) → OpenTofu (Helm releases) → charts in `deploy/helm/` (ADR 0012).
+- Images are pinned by digest in `infra/tofu/images.auto.tfvars`; never deploy a bare tag.
+- No `/export` mount and no writable photo mount in the cluster; `CULL_EXPORT_ENABLED=false`.
+  `deploy/helm/check.sh` enforces it (CI job `k8s-config`).
+- Dashboards and the alert are edited only in `deploy/compose/grafana/`; the cluster reuses them.
+- Pin k3s, chart versions, providers (lock file) and the Ubuntu image; tool minimums live in
+  `infra/check-tools.sh`.
+

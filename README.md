@@ -17,7 +17,7 @@ Photos never leave the machine and originals are never modified.
 | M3 — Vue review UI | ✅ `make up` → http://127.0.0.1:8080 |
 | M4 — Prometheus / Grafana / Loki | ✅ `make up` → http://127.0.0.1:3000 |
 | M5 — Full CI/CD + evaluation | ✅ images on GHCR · `make eval` |
-| M6 — k3s + Ansible + OpenTofu | planned |
+| M6 — k3s + Ansible + OpenTofu | ✅ `make k8s-up` → http://127.0.0.1:18080 |
 | M7 — Local vision model (Ollama) | planned |
 
 ## How it works
@@ -159,6 +159,28 @@ docker pull ghcr.io/uciok/cull-ui:main   # review UI
 
 Tags: `main` and `sha-<commit>` for every merge; `X.Y.Z` and `latest` for a `vX.Y.Z` tag.
 Actions are pinned by commit SHA and Trivy by digest ([ADR 0010](docs/adr/0010-two-workflows-native-multiarch.md)).
+
+## Kubernetes demo (k3s)
+
+A throwaway environment that runs the same cull on real Kubernetes, built entirely from code:
+a Lima VM (Ubuntu arm64), k3s provisioned by Ansible, and cull + Prometheus + Grafana deployed by
+OpenTofu as Helm releases. Daily work stays on compose. See [ADR 0012](docs/adr/0012-k3s-demo-layers.md).
+
+```bash
+make k8s-tools   # once: lima, ansible, opentofu, helm, kubeconform, ansible-lint (Homebrew)
+make k8s-up      # VM + k3s + deploy; prints the URLs
+make k8s-status  # pods
+make k8s-down    # deletes the VM and all its data
+```
+
+- UI: <http://127.0.0.1:18080>, Grafana: <http://127.0.0.1:13000>. Other ports than compose, so
+  both can be configured at once, but do not run both: the VM takes about 6 GiB of RAM.
+- By default it analyses a generated demo set (no people; safe to show on screen). To use your own
+  folder: `PHOTOS_DIR="/path/to/photos" make k8s-up`. The folder is mounted read-only, and
+  changing it needs `make k8s-down` first.
+- XMP export is disabled here (photos are read-only in the cluster); export from compose.
+- The images come from GHCR, pinned by digest in `infra/tofu/images.auto.tfvars`; the `cull` and
+  `cull-ui` packages must be public.
 
 ## Development
 
