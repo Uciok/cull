@@ -5,6 +5,8 @@ The builders are also the test fixtures (tests/conftest.py), so there is one sou
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -98,6 +100,34 @@ def write_synthetic_set(
         exif[path] = ExifInfo(start + timedelta(seconds=offset), 1)
         expected[path] = label
     return files, exif, expected
+
+
+def write_demo_set(out: Path) -> list[Path]:
+    """The synthetic set as `out/Demo/*.jpg` with real EXIF capture times, for the k3s demo.
+
+    The worker reads capture times with exiftool, so they must be in the files for the burst to
+    form. Only these freshly written demo files are ever touched; safe to run again.
+    """
+    exiftool = shutil.which("exiftool")
+    if exiftool is None:
+        raise RuntimeError("exiftool not found; install it with `brew install exiftool`")
+    folder = out / "Demo"
+    folder.mkdir(parents=True, exist_ok=True)
+    files, exif, _ = write_synthetic_set(folder)
+    for path in files:
+        at = exif[path].captured_at
+        assert at is not None
+        subprocess.run(
+            [
+                exiftool, "-q", "-overwrite_original",
+                f"-DateTimeOriginal={at:%Y:%m:%d %H:%M:%S}",
+                f"-SubSecTimeOriginal={at.microsecond // 1000:03d}",
+                str(path),
+            ],
+            check=True,
+            capture_output=True,
+        )  # fmt: skip
+    return files
 
 
 def check_gate(r: EvalReport, baseline_agreement: float) -> list[str]:
