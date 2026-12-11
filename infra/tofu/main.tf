@@ -38,7 +38,7 @@ resource "helm_release" "cull" {
   chart     = "${path.module}/../../deploy/helm/cull"
   namespace = kubernetes_namespace_v1.cull.metadata[0].name
   wait      = true
-  timeout   = 600
+  timeout   = 300 # an image that cannot be pulled fails here, with a hint from `make k8s-deploy`
 
   values = [yamlencode({
     image      = { cull = var.cull_image, ui = var.ui_image }
