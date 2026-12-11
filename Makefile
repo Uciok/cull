@@ -1,5 +1,5 @@
 .PHONY: install test test-db lint fmt models up down logs ps eval ui-install ui-dev ui-test \
-	k8s-tools k8s-check k8s-demo-photos k8s-vm
+	k8s-tools k8s-check k8s-demo-photos k8s-vm k8s-provision
 
 FACE_MODEL_URL := https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 YUNET_URL := https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
@@ -112,4 +112,8 @@ k8s-vm: k8s-check models
 			--param=photos="$(K8S_PHOTOS)" --param=models="$(CURDIR)/models" \
 			infra/lima/cull.yaml; \
 	fi
+
+# Installs k3s in the VM and writes $(K8S_DIR)/kubeconfig. Idempotent.
+k8s-provision:
+	cd infra/ansible && ANSIBLE_PYTHON_WARNINGS=ignore ansible-playbook site.yml
 

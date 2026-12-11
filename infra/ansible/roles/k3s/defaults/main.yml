@@ -1,0 +1,9 @@
+---
+# Pinned: the stable channel at the time of M6. Bump deliberately.
+k3s_version: v1.37.3+k3s1
+k3s_node_name: cull
+# Where the kubeconfig lands on the Mac (gitignored).
+k3s_kubeconfig_dest: "{{ playbook_dir }}/../../out/k8s/kubeconfig"
+k3s_readonly_mounts:
+  - /mnt/photos
+  - /mnt/models
