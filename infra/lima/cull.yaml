@@ -1,0 +1,42 @@
+# Lima VM for the k3s demo (M6, ADR 0012). Created by `make k8s-vm`, removed by `make k8s-down`.
+# Params (set by the Makefile): photos = folder to analyse, models = the repo's models/ folder.
+minimumLimaVersion: "2.0.0"
+
+vmType: vz
+mountType: virtiofs
+cpus: 4
+memory: 6GiB
+disk: 30GiB
+
+images:
+  # Ubuntu 24.04 LTS, pinned to one dated release and its published checksum.
+  - location: "https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: aarch64
+    digest: "sha256:50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e"
+
+# Read-only everywhere: the cluster never writes into the photos or models folders.
+mounts:
+  - location: "{{.Param.photos}}"
+    mountPoint: /mnt/photos
+    writable: false
+  - location: "{{.Param.models}}"
+    mountPoint: /mnt/models
+    writable: false
+
+# k3s brings its own containerd.
+containerd:
+  system: false
+  user: false
+
+# Only these guest ports reach the Mac, and only on 127.0.0.1.
+portForwards:
+  - guestPort: 6443   # k3s API, for kubectl / OpenTofu
+  - guestPort: 18080  # cull UI
+  - guestPort: 13000  # Grafana
+  - guestPortRange: [1, 65535]
+    ignore: true
+
+# Defaults only satisfy validation; `make k8s-vm` always passes real paths.
+param:
+  photos: /var/empty
+  models: /var/empty

@@ -30,3 +30,8 @@ Selekcja.md
 
 # Local service settings (copy of .env.example)
 .env
+
+# OpenTofu (k3s demo): local state and provider cache; the lock file is committed
+infra/tofu/.terraform/
+infra/tofu/terraform.tfstate*
+infra/tofu/*.tfplan

@@ -1,4 +1,5 @@
-.PHONY: install test test-db lint fmt models up down logs ps eval ui-install ui-dev ui-test
+.PHONY: install test test-db lint fmt models up down logs ps eval ui-install ui-dev ui-test \
+	k8s-tools k8s-check k8s-demo-photos k8s-vm
 
 FACE_MODEL_URL := https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 YUNET_URL := https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
@@ -81,3 +82,34 @@ ui-dev:
 
 ui-test:
 	cd ui && $(NODE22) npm run check && $(NODE22) npm run type-check && $(NODE22) npm test
+
+# --- k3s demo (M6, ADR 0012): Lima VM -> Ansible (k3s) -> OpenTofu (Helm releases) ----------
+# Throwaway: `make k8s-up` builds it all, `make k8s-down` removes it. Daily work stays on compose.
+
+K8S_DIR := out/k8s
+KUBECONFIG_K8S := $(CURDIR)/$(K8S_DIR)/kubeconfig
+DEMO_PHOTOS := $(CURDIR)/out/demo-photos
+# Your own folder with PHOTOS_DIR=/path make k8s-up; otherwise the generated demo set.
+K8S_PHOTOS := $(if $(PHOTOS_DIR),$(PHOTOS_DIR),$(DEMO_PHOTOS))
+
+k8s-tools:
+	brew install lima ansible opentofu helm kubeconform ansible-lint
+	@infra/check-tools.sh && echo "k8s tools ok"
+
+k8s-check:
+	@infra/check-tools.sh
+
+k8s-demo-photos:
+	uv run python -m cull.evaluation demo-set --out "$(DEMO_PHOTOS)"
+
+# Creates the VM on first run, starts it otherwise. The mounts are fixed at creation time:
+# change PHOTOS_DIR with `make k8s-down` first.
+k8s-vm: k8s-check models
+	@if limactl list -q 2>/dev/null | grep -qx cull; then \
+		limactl start --tty=false cull; \
+	else \
+		limactl start --tty=false --name=cull \
+			--param=photos="$(K8S_PHOTOS)" --param=models="$(CURDIR)/models" \
+			infra/lima/cull.yaml; \
+	fi
+
