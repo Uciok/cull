@@ -1,5 +1,5 @@
 .PHONY: install test test-db lint fmt models up down logs ps eval ui-install ui-dev ui-test \
-	k8s-tools k8s-check k8s-demo-photos k8s-vm k8s-provision
+	k8s-tools k8s-check k8s-demo-photos k8s-vm k8s-provision k8s-deploy
 
 FACE_MODEL_URL := https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 YUNET_URL := https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
@@ -116,4 +116,9 @@ k8s-vm: k8s-check models
 # Installs k3s in the VM and writes $(K8S_DIR)/kubeconfig. Idempotent.
 k8s-provision:
 	cd infra/ansible && ANSIBLE_PYTHON_WARNINGS=ignore ansible-playbook site.yml
+
+# cull, Prometheus and Grafana as Helm releases (images pinned in infra/tofu/images.auto.tfvars).
+k8s-deploy:
+	tofu -chdir=infra/tofu init -input=false
+	tofu -chdir=infra/tofu apply -input=false -auto-approve
 
