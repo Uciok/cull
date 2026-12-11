@@ -7,7 +7,20 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
-_FALSE = {"false", "0", "no"}
+_TRUE = {"true", "1", "yes", "on"}
+_FALSE = {"false", "0", "no", "off"}
+
+
+def _flag(env: Mapping[str, str], name: str, default: bool) -> bool:
+    """Strict boolean: an unknown value (typo, empty) fails at startup instead of guessing."""
+    if name not in env:
+        return default
+    value = env[name].strip().lower()
+    if value in _TRUE:
+        return True
+    if value in _FALSE:
+        return False
+    raise ValueError(f"{name} must be one of true/false, 1/0, yes/no, on/off; got {env[name]!r}")
 
 
 @dataclass(frozen=True)
@@ -42,5 +55,5 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         config_path=Path(config) if config else None,
         export_root=Path(env.get("CULL_EXPORT_ROOT", "/export")),
         stuck_after=timedelta(minutes=float(env.get("CULL_STUCK_AFTER_MINUTES", "10"))),
-        export_enabled=env.get("CULL_EXPORT_ENABLED", "true").strip().lower() not in _FALSE,
+        export_enabled=_flag(env, "CULL_EXPORT_ENABLED", default=True),
     )
