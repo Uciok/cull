@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cull-config
+data:
+  config.toml: |
+{{ .Values.configToml | indent 4 }}

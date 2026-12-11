@@ -1,0 +1,18 @@
+# Images are pinned by digest from OpenTofu (infra/tofu/images.auto.tfvars).
+image:
+  cull: ghcr.io/uciok/cull:main
+  ui: ghcr.io/uciok/cull-ui:main
+postgres:
+  user: cull
+  db: cull
+  passwordSecret: postgres
+# config.toml contents (OpenTofu passes config.example.toml).
+configToml: ""
+# Read-only host folders inside the VM (infra/lima/cull.yaml).
+photosHostPath: /mnt/photos
+modelsHostPath: /mnt/models
+ui:
+  port: 18080
+worker:
+  processes: 2
+stuckAfterMinutes: 10

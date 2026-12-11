@@ -1,0 +1,13 @@
+# Same images as deploy/compose/compose.yaml. Data lives on the VM disk (k3s local-path).
+postgres:
+  image: postgres:17-alpine
+  user: cull
+  db: cull
+  # Existing Secret with key `password` (created by OpenTofu).
+  passwordSecret: postgres
+  storage: 2Gi
+redis:
+  image: redis:7-alpine
+seaweedfs:
+  image: chrislusf/seaweedfs:4.57
+  storage: 5Gi

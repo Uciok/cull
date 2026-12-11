@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cull
+description: cull for the k3s demo (migrate, api, worker, ui). Needs the cull-data release first.
+type: application
+version: 0.1.0
+appVersion: "m6"
