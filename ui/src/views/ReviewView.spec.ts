@@ -19,6 +19,13 @@ vi.mock('../api', () => ({
     id: 'job', path: 'Wesele', status: 'done', total: 4, done: 4, error: null,
     created_at: '', finished_at: null, counts: { keep: 1, maybe: 2, reject: 1 },
   })),  // prettier-ignore
+  getVision: vi.fn<() => Promise<unknown>>(async () => ({ available: true, model: 'eye:4b', reason: null })),
+  listDescriptions: vi.fn<() => Promise<unknown>>(async () => [
+    {
+      photo_id: best.id, status: 'done', make: 'Porsche', model: '911', confidence: 'high',
+      caption: 'Opis pierwszego', edited: false, vision_model: 'eye:4b', error: null,
+    },
+  ]),  // prettier-ignore
   thumbUrl: (id: string) => `/thumb/${id}`,
   previewUrl: (id: string) => `/preview/${id}`,
 }))
@@ -50,6 +57,26 @@ describe('ReviewView', () => {
     await press('KeyG', 'g')
     expect(wrapper.find('[data-test="grid"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('×3')
+    wrapper.unmount()
+  })
+
+  it('shows the description of the photo on screen and ignores digits typed into it', async () => {
+    const { default: ReviewView } = await import('./ReviewView.vue')
+    const wrapper = mount(ReviewView, { props: { id: 'job' }, attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Opis pierwszego')
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Edytuj')!.trigger('click')
+    const field = wrapper.find('textarea').element
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { code: 'Digit8', key: '8', bubbles: true }),
+    )
+    await flushPromises()
+    expect(applyOverrides).not.toHaveBeenCalled()
+
+    await press('', 'ArrowDown')
+    expect(wrapper.text()).not.toContain('Opis pierwszego')
+    expect(wrapper.find('textarea').exists()).toBe(false)
     wrapper.unmount()
   })
 })

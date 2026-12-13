@@ -1,12 +1,15 @@
 // Thin typed client. In the browser everything goes through /api (nginx in compose, the Vite
 // proxy in development), so the UI and the API share one origin and need no CORS.
 import type {
+  Description,
+  DescriptionEdit,
   ExportResult,
   FolderList,
   Job,
   JobDetail,
   OverrideChange,
   Photo,
+  VisionStatus,
 } from './types'
 
 export const BASE = '/api'
@@ -55,6 +58,21 @@ export const createJob = (path: string) => post<{ id: string }>('/jobs', { path 
 export const exportJob = (id: string) => post<ExportResult>(`/jobs/${id}/export`)
 export const applyOverrides = (changes: OverrideChange[]) =>
   post<Photo[]>('/overrides', { changes })
+
+export const getVision = () => request<VisionStatus>('/vision')
+export const listDescriptions = (jobId: string) =>
+  request<Description[]>(`/jobs/${jobId}/descriptions`)
+export const describePhoto = (id: string) => post<Description>(`/photos/${id}/description`)
+export const describeKeeps = (jobId: string) =>
+  post<{ queued: number }>(`/jobs/${jobId}/descriptions`)
+export const stopDescriptions = (jobId: string) =>
+  request<{ stopped: number }>(`/jobs/${jobId}/descriptions`, { method: 'DELETE' })
+export const saveDescription = (id: string, edit: DescriptionEdit) =>
+  request<Description>(`/photos/${id}/description`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(edit),
+  })
 
 /** Every photo of a job in capture order, fetched page by page. */
 export async function loadAllPhotos(jobId: string): Promise<Photo[]> {

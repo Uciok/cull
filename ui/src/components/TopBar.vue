@@ -12,8 +12,11 @@ const props = defineProps<{
   position: number
   total: number
   pending: number
+  describing: number
+  canDescribe: boolean
+  describeHint: string | null
 }>()
-const emit = defineEmits<{ filter: [Filter]; export: [] }>()
+const emit = defineEmits<{ filter: [Filter]; export: []; describe: []; stop: [] }>()
 
 const LABELS: Label[] = ['keep', 'maybe', 'reject']
 const CATEGORIES: [Category | 'all', string][] = [
@@ -76,6 +79,19 @@ const setLabel = (label: Label | 'all') =>
 
     <span class="position num">{{ total ? position + 1 : 0 }} / {{ total }}</span>
     <span v-if="pending" class="saving">Zapisuję…</span>
+    <template v-if="describing">
+      <span class="describing num" role="status">Opisuję, zostało {{ describing }}</span>
+      <button class="describe" @click="emit('stop')">Zatrzymaj</button>
+    </template>
+    <button
+      v-else
+      class="describe"
+      :disabled="!canDescribe"
+      :title="describeHint ?? undefined"
+      @click="emit('describe')"
+    >
+      Opisz wybrane
+    </button>
     <button class="export" @click="emit('export')">Eksportuj do Lightrooma</button>
   </header>
 </template>
@@ -155,6 +171,21 @@ select {
 .saving {
   color: var(--muted);
   font-size: var(--step--1);
+}
+.describe {
+  flex: none;
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.describe:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.describing {
+  color: var(--muted);
 }
 .export {
   flex: none;
