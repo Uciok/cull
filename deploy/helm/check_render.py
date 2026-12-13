@@ -27,7 +27,7 @@ for doc in yaml.safe_load_all(sys.stdin):
                 errors.append(f"{name}/{c['name']}: hostPath {m['name']} is not readOnly")
         env = {e["name"]: e.get("value") for e in c.get("env", [])}
         if any(k.startswith("CULL_") for k in env) and env.get("CULL_EXPORT_ENABLED") != "false":
-            errors.append(f"{name}/{c['name']}: CULL_EXPORT_ENABLED must be \"false\"")
+            errors.append(f'{name}/{c["name"]}: CULL_EXPORT_ENABLED must be "false"')
 
 for e in errors:
     print(f"FAIL {e}")
