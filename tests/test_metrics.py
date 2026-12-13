@@ -51,3 +51,14 @@ def test_importing_worker_code_does_not_import_prometheus_client() -> None:
     code = "import sys, cull.metrics, cull.worker.actors;print('prometheus_client' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
+
+
+def test_vision_metrics() -> None:
+    from prometheus_client import REGISTRY
+
+    from cull.metrics import photo_described
+
+    before = REGISTRY.get_sample_value("cull_vision_photos_total", {"outcome": "done"}) or 0
+    photo_described("done", 12.5)
+    assert REGISTRY.get_sample_value("cull_vision_photos_total", {"outcome": "done"}) == before + 1
+    assert (REGISTRY.get_sample_value("cull_vision_seconds_sum") or 0) >= 12.5

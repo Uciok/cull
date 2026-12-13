@@ -13,6 +13,8 @@ x-app: &app
     CULL_S3_ENDPOINT: http://seaweedfs:8333
     CULL_S3_BUCKET: cull
     CULL_STUCK_AFTER_MINUTES: ${CULL_STUCK_AFTER_MINUTES:-10}
+    # Photo descriptions (M7): empty model = off. Ollama runs natively on the Mac.
+    CULL_VISION_MODEL: ${CULL_VISION_MODEL:-}
 
 services:
   postgres:
@@ -63,6 +65,7 @@ services:
       <<: *app-env
       CULL_CONFIG: /config/config.toml
       CULL_EXPORT_ROOT: /export
+    extra_hosts: ["host.docker.internal:host-gateway"]  # asks Ollama whether the model is there
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
@@ -96,6 +99,18 @@ services:
     volumes:
       - ${PHOTOS_DIR:?set PHOTOS_DIR in .env}:/photos:ro
       - ./models:/models:ro
+    depends_on: *deps
+
+  # Descriptions from the local model, one photo at a time. Only with COMPOSE_PROFILES=gpu.
+  # No photos mounted: it reads the stored previews.
+  vision:
+    <<: *app
+    profiles: ["gpu"]
+    command: ["dramatiq", "cull.worker.vision_main", "--processes", "1", "--threads", "1"]
+    environment:
+      <<: *app-env
+      dramatiq_prom_port: "9191"
+    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on: *deps
 
   ui:

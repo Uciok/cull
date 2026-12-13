@@ -3,7 +3,6 @@ retried and, once retries run out, still counted so a job can never hang (spec: 
 
 from __future__ import annotations
 
-import os
 import time
 from typing import Any, Literal
 from uuid import UUID
@@ -29,9 +28,9 @@ from cull.paths import resolve_job_path
 from cull.pipeline import analyze, discover
 from cull.preview import load_preview
 from cull.storage import PREVIEW_EDGE, THUMB_EDGE, photo_storage_keys, render_jpeg
-from cull.worker.broker import setup_broker
+from cull.worker.broker import last_error, shared_broker
 
-broker = setup_broker(os.environ.get("CULL_REDIS_URL"))
+broker = shared_broker()
 log = get_logger("cull.worker")
 
 MAX_RETRIES, MIN_BACKOFF_MS, MAX_BACKOFF_MS = 2, 100, 1000
@@ -152,13 +151,6 @@ def _record(photo_id: UUID, job_id: UUID, outcome: PhotoOutcome) -> None:
             finalize_job.send(str(job_id))
 
 
-def _last_error(message_data: dict[str, Any]) -> str:
-    """The final exception line of the last attempt (Retries middleware stores the traceback)."""
-    tb = (message_data.get("options") or {}).get("traceback") or ""
-    lines = [line for line in tb.strip().splitlines() if line.strip()]
-    return lines[-1] if lines else "failed after retries"
-
-
 # Callbacks fire via `on_retry_exhausted`, i.e. only once every retry has failed.
 # (`on_failure` would fire after *each* failed attempt and record a transient error as final.)
 @dramatiq.actor(max_retries=MAX_RETRIES, min_backoff=MIN_BACKOFF_MS, max_backoff=MAX_BACKOFF_MS)
@@ -169,7 +161,7 @@ def analyze_photo_failed(message_data: dict[str, Any], retry_info: dict[str, Any
         if photo is None:
             return
         job_id = photo.job_id
-    error = _last_error(message_data)
+    error = last_error(message_data)
     _record(pid, job_id, PhotoOutcome(None, None, error, None, None))
     photo_processed("error")
     log.warning("photo_failed", job_id=str(job_id), photo_id=str(pid), error=error, retried=True)
@@ -188,7 +180,7 @@ def finalize_job(job_id: str) -> None:
 
 
 def _fail(message_data: dict[str, Any], retry_info: dict[str, Any]) -> None:
-    job_id, error = message_data["args"][0], _last_error(message_data)
+    job_id, error = message_data["args"][0], last_error(message_data)
     with _d().sessions() as s:
         fail_job(s, UUID(job_id), error)
     log.error("job_failed", job_id=job_id, error=error)

@@ -14,7 +14,8 @@ from cull.logs import configure_logging
 from cull.settings import load_settings
 from cull.storage import S3Storage
 
-QUEUES = ("default", "default.DQ")  # Dramatiq's queue and its delay (retry) queue
+# Dramatiq's queues and their delay (retry) queues
+QUEUES = ("default", "default.DQ", "vision", "vision.DQ")
 
 
 def _queue_lengths(url: str | None) -> dict[str, int]:
