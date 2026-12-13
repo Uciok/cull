@@ -181,6 +181,8 @@ def create_app(deps: Deps, cfg: Config) -> FastAPI:
     @app.post("/jobs/{job_id}/export")
     def post_export(job_id: UUID) -> ExportOut:
         """Create .xmp sidecars next to the photos. Existing .xmp files are never overwritten."""
+        if not deps.settings.export_enabled:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "export is disabled in this environment")
         with deps.sessions() as s:
             try:
                 r = export_job(s, job_id, deps.settings.export_root)
