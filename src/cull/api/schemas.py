@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from cull.models import Label
 
@@ -98,3 +99,39 @@ class ExportOut(BaseModel):
     skipped_error: int
     failed: int
     files: ExportFiles
+
+
+class VisionStatus(BaseModel):
+    available: bool
+    model: str | None
+    reason: str | None  # why not, when unavailable
+
+
+class DescriptionOut(BaseModel):
+    photo_id: UUID
+    status: Literal["pending", "done", "error"]
+    make: str | None
+    model: str | None
+    confidence: Literal["low", "medium", "high"] | None  # null: no car in the photo
+    caption: str | None
+    edited: bool
+    vision_model: str | None
+    error: str | None
+
+
+_CarName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
+
+
+class DescriptionEdit(BaseModel):
+    make: _CarName | None
+    model: _CarName | None
+    # 2200 characters is Instagram's caption limit.
+    caption: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2200)]
+
+
+class DescriptionsQueued(BaseModel):
+    queued: int
+
+
+class DescriptionsStopped(BaseModel):
+    stopped: int

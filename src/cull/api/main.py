@@ -13,6 +13,7 @@ from cull.deps import Deps
 from cull.logs import configure_logging
 from cull.settings import load_settings
 from cull.storage import S3Storage
+from cull.vision import VisionClient
 
 # Dramatiq's queues and their delay (retry) queues
 QUEUES = ("default", "default.DQ", "vision", "vision.DQ")
@@ -41,6 +42,9 @@ storage = S3Storage(
     settings.s3_endpoint, settings.s3_bucket, settings.s3_access_key, settings.s3_secret_key
 )
 storage.ensure_bucket()
+vision_client = (
+    VisionClient(settings.vision_url, settings.vision_model) if settings.vision_model else None
+)
 deps = Deps(
     settings=settings,
     sessions=make_sessionmaker(settings.database_url),
@@ -48,5 +52,6 @@ deps = Deps(
     detector=lambda: None,  # the api never analyses photos
     redis_ping=lambda: _redis_ping(settings.redis_url),
     queue_lengths=lambda: _queue_lengths(settings.redis_url),
+    vision_check=vision_client.check if vision_client else lambda: None,
 )
 app = create_app(deps, cfg)
