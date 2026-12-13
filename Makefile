@@ -1,4 +1,4 @@
-.PHONY: install test test-db lint fmt models up down logs ps eval ui-install ui-dev ui-test \
+.PHONY: install test test-db lint fmt models up down logs ps eval vision-trial ui-install ui-dev ui-test \
 	k8s-tools k8s-check k8s-vm k8s-provision k8s-deploy k8s-up k8s-down k8s-status
 
 FACE_MODEL_URL := https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
@@ -68,6 +68,11 @@ eval:
 	$(COMPOSE) exec -T api python -m cull.evaluation db > out/.eval.tmp \
 		&& mv out/.eval.tmp out/eval-$$(date +%Y-%m-%d).md \
 		&& cat out/eval-$$(date +%Y-%m-%d).md
+
+# Compare local vision models on up to 12 of your photos; the report stays in out/ (gitignored).
+# make vision-trial PHOTOS="/path/to/folder" MODELS="model-a model-b"
+vision-trial:
+	uv run python -m cull.vision_trial --photos "$(PHOTOS)" --models $(MODELS)
 
 # --- ui (Vue) ----------------------------------------------------------------------------------
 # Runs on Node 22 LTS via npx, whatever Node the machine has (the toolchain needs >=22.18).

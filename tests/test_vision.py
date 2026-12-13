@@ -53,6 +53,7 @@ def test_describe_returns_car_and_caption() -> None:
     (chat,) = fake.chats
     assert chat["model"] == "eye:4b"
     assert chat["stream"] is False and chat["keep_alive"] == "2m"
+    assert chat["think"] is False
     assert chat["format"]["type"] == "object"
     assert chat["messages"][-1]["images"] == [base64.b64encode(JPEG).decode()]
 

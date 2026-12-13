@@ -147,6 +147,7 @@ class VisionClient:
                 "model": self.model,
                 "messages": messages,
                 "stream": False,
+                "think": False,  # newer models reason at length by default; not needed here
                 "format": ANSWER_SCHEMA,
                 "keep_alive": KEEP_ALIVE,
                 "options": {"temperature": 0.2},
