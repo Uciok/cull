@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: api  # ui's nginx proxies to api:8000
+spec:
+  selector: { app: api }
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: api }
+  template:
+    metadata:
+      labels: { app: api }
+      annotations:
+        checksum/config: {{ .Values.configToml | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: api
+          image: {{ .Values.image.cull }}
+          command: ["uvicorn", "cull.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+          env:
+            {{- include "cull.env" . | nindent 12 }}
+            - name: CULL_CONFIG
+              value: /config/config.toml
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 768Mi }
+          volumeMounts:
+            - { name: photos, mountPath: /photos, readOnly: true }
+            - { name: config, mountPath: /config, readOnly: true }
+      volumes:
+        {{- include "cull.photos" . | nindent 8 }}
+        - name: config
+          configMap: { name: cull-config }

@@ -1,0 +1,19 @@
+# Runs before install/upgrade of this release; Postgres comes from the cull-data release.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: {{ .Values.image.cull }}
+          command: ["alembic", "upgrade", "head"]
+          env:
+            {{- include "cull.env" . | nindent 12 }}

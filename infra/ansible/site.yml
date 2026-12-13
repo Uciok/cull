@@ -1,0 +1,6 @@
+---
+- name: Provision the k3s demo VM
+  hosts: lima-cull
+  become: true
+  roles:
+    - k3s

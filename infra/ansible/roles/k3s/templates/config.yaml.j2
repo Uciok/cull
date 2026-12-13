@@ -1,0 +1,5 @@
+# Managed by Ansible (infra/ansible/roles/k3s). Read by k3s at start.
+node-name: {{ k3s_node_name }}
+write-kubeconfig-mode: "0600"
+disable:
+  - traefik

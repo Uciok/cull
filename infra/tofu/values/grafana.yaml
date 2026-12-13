@@ -1,0 +1,49 @@
+# Same posture as compose: anonymous Admin, reachable only on the Mac's 127.0.0.1, no phoning home.
+grafana.ini:
+  server:
+    domain: 127.0.0.1
+    enforce_domain: true
+  auth.anonymous:
+    enabled: true
+    org_role: Admin
+  auth:
+    disable_login_form: true
+  analytics:
+    reporting_enabled: false
+    check_for_updates: false
+    check_for_plugin_updates: false
+  news:
+    news_feed_enabled: false
+  dashboards:
+    default_home_dashboard_path: /var/lib/grafana/dashboards/cull/przetwarzanie.json
+
+persistence:
+  enabled: false
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 384Mi }
+
+# Same uid as compose, so the shared dashboards and alert work unchanged.
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-server
+        isDefault: true
+
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: cull
+        folder: cull
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        options:
+          path: /var/lib/grafana/dashboards/cull

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cull-data
+description: Data services for the cull k3s demo (Postgres, Redis, SeaweedFS). Throwaway, no backups.
+type: application
+version: 0.1.0
+appVersion: "m6"

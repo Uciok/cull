@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: worker }
+  template:
+    metadata:
+      labels: { app: worker }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9191"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: worker
+          image: {{ .Values.image.cull }}
+          command: ["dramatiq", "cull.worker.main", "--processes", "{{ .Values.worker.processes }}", "--threads", "1"]
+          env:
+            {{- include "cull.env" . | nindent 12 }}
+            - name: dramatiq_prom_port
+              value: "9191"
+          ports:
+            - containerPort: 9191
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }
+            limits: { memory: 1536Mi }
+          volumeMounts:
+            - { name: photos, mountPath: /photos, readOnly: true }
+            - { name: models, mountPath: /models, readOnly: true }
+      volumes:
+        {{- include "cull.photos" . | nindent 8 }}
+        - name: models
+          hostPath: { path: {{ .Values.modelsHostPath }}, type: Directory }

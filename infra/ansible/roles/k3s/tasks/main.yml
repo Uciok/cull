@@ -1,0 +1,83 @@
+---
+# Ansible's mount facts skip virtiofs, so ask the kernel directly.
+- name: Read the mount options of photos and models
+  ansible.builtin.command: findmnt --noheadings --output OPTIONS {{ item }}
+  loop: "{{ k3s_readonly_mounts }}"
+  register: k3s_mounts
+  changed_when: false
+  failed_when: false
+
+- name: Photos and models are mounted read-only
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - "'ro' in item.stdout.split(',')"
+    fail_msg: "{{ item.item }} must be mounted read-only (see infra/lima/cull.yaml)"
+    quiet: true
+  loop: "{{ k3s_mounts.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: K3s configuration folder
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: K3s configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart k3s
+
+- name: Download the k3s installer
+  ansible.builtin.get_url:
+    url: https://get.k3s.io
+    dest: /usr/local/bin/k3s-install.sh
+    mode: "0755"
+
+- name: Install k3s {{ k3s_version }}
+  ansible.builtin.command: /usr/local/bin/k3s-install.sh
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+  args:
+    creates: /usr/local/bin/k3s
+
+- name: K3s is running
+  ansible.builtin.systemd_service:
+    name: k3s
+    state: started
+    enabled: true
+
+- name: Apply a changed config before waiting for the node
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the node to be Ready
+  ansible.builtin.command: k3s kubectl wait --for=condition=Ready node/{{ k3s_node_name }} --timeout=300s
+  changed_when: false
+
+- name: Kubeconfig folder on the Mac
+  ansible.builtin.file:
+    path: "{{ k3s_kubeconfig_dest | dirname }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  become: false
+
+- name: Read the kubeconfig
+  ansible.builtin.slurp:
+    src: /etc/rancher/k3s/k3s.yaml
+  register: k3s_kubeconfig
+
+- name: Kubeconfig on the Mac, pointing at the forwarded API
+  ansible.builtin.copy:
+    content: "{{ k3s_kubeconfig.content | b64decode | regex_replace('server: https://[^:]+:6443', 'server: https://127.0.0.1:6443') }}"
+    dest: "{{ k3s_kubeconfig_dest }}"
+    mode: "0600"
+  delegate_to: localhost
+  become: false

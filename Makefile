@@ -1,4 +1,5 @@
-.PHONY: install test test-db lint fmt models up down logs ps eval ui-install ui-dev ui-test
+.PHONY: install test test-db lint fmt models up down logs ps eval ui-install ui-dev ui-test \
+	k8s-tools k8s-check k8s-vm k8s-provision k8s-deploy k8s-up k8s-down k8s-status
 
 FACE_MODEL_URL := https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 YUNET_URL := https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
@@ -81,3 +82,48 @@ ui-dev:
 
 ui-test:
 	cd ui && $(NODE22) npm run check && $(NODE22) npm run type-check && $(NODE22) npm test
+
+# --- k3s demo (M6, ADR 0012): Lima VM -> Ansible (k3s) -> OpenTofu (Helm releases) ----------
+# Throwaway: `make k8s-up` builds it all, `make k8s-down` removes it. Daily work stays on compose.
+
+K8S_DIR := out/k8s
+KUBECONFIG_K8S := $(CURDIR)/$(K8S_DIR)/kubeconfig
+k8s-tools:
+	brew install lima ansible opentofu helm kubeconform ansible-lint
+	@infra/check-tools.sh && echo "k8s tools ok"
+
+k8s-check:
+	@infra/check-tools.sh
+
+# Photos: the generated demo set, or your own folder with PHOTOS_DIR=/path make k8s-up.
+# The shell script reads PHOTOS_DIR itself, so make never expands the path.
+k8s-vm: k8s-check models
+	@infra/vm.sh
+
+# Installs k3s in the VM and writes $(K8S_DIR)/kubeconfig. Idempotent.
+k8s-provision:
+	cd infra/ansible && ANSIBLE_PYTHON_WARNINGS=ignore ansible-playbook site.yml
+
+# cull, Prometheus and Grafana as Helm releases (images pinned in infra/tofu/images.auto.tfvars).
+k8s-deploy:
+	tofu -chdir=infra/tofu init -input=false
+	@tofu -chdir=infra/tofu apply -input=false -auto-approve || { \
+		echo; echo "apply failed. Pods:"; KUBECONFIG=$(KUBECONFIG_K8S) kubectl -n cull get pods; \
+		echo "ImagePullBackOff? The GHCR packages cull and cull-ui must be public (README)."; \
+		exit 1; }
+
+# The whole demo: VM (with photos) -> k3s -> cull + observability.
+k8s-up: k8s-check
+	@$(MAKE) --no-print-directory k8s-vm k8s-provision k8s-deploy
+	@echo "ui:      http://127.0.0.1:18080"
+	@echo "grafana: http://127.0.0.1:13000"
+	@echo "kubectl: export KUBECONFIG=$(KUBECONFIG_K8S)"
+
+# Removes the VM with all its data, the kubeconfig and the OpenTofu state. Keeps caches.
+k8s-down:
+	-limactl delete --force cull
+	rm -rf $(K8S_DIR) infra/tofu/terraform.tfstate infra/tofu/terraform.tfstate.backup
+
+k8s-status:
+	KUBECONFIG=$(KUBECONFIG_K8S) kubectl get pods -A
+
