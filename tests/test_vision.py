@@ -188,3 +188,62 @@ def test_confident_without_a_make_is_not_a_car_we_know() -> None:
 def test_bad_answers(bad: Any) -> None:
     with pytest.raises(VisionBadAnswer):
         _client(FakeOllama(bad)).describe(JPEG)
+
+
+def test_model_swapped_for_a_cloud_one_between_the_two_questions() -> None:
+    """The follow-up sends the photo again, so it needs the guard again."""
+    fake = FakeOllama(_answer(confidence="low"), _answer(confidence="low", caption="Auto."))
+
+    def swap(request: httpx2.Request) -> httpx2.Response:
+        response = fake(request)
+        if request.url.path == "/api/chat":
+            fake.models = [{**LOCAL, "remote_host": "https://ollama.com"}]
+        return response
+
+    with pytest.raises(VisionUnavailable, match="cloud"):
+        _client(swap).describe(JPEG)
+    assert len(fake.chats) == 1
+
+
+@pytest.mark.parametrize("name", ["eye:cloud", "eye:235b-cloud"])
+def test_rejects_cloud_names_even_without_a_remote_host(name: str) -> None:
+    fake = FakeOllama(_answer(), models=[{"name": name}])
+    with pytest.raises(VisionUnavailable, match="cloud"):
+        _client(fake, model=name).describe(JPEG)
+    assert fake.requests == []
+
+
+@pytest.mark.parametrize(
+    ("make", "model", "caption"),
+    [
+        ("Toyota", "Supra", "Z Toyotą na torze."), ("Honda", None, "Wnętrze Hondy."),
+        ("Škoda", None, "Skodą przez miasto."), ("Mercedes-Benz", None, "Nowy Mercedes nocą."),
+        ("Ford", None, "Fordem przez las."), ("Kia", None, "Spacer z Kią."),
+        ("Fiat", "Multipla", "Multiplą na piknik."), ("BMW", "M3", "Czerwone M3 na rampie."),
+    ],
+)  # fmt: skip
+def test_inflected_names_of_a_dropped_car_are_noticed(
+    make: str, model: str | None, caption: str
+) -> None:
+    fake = FakeOllama(
+        _answer(confidence="low", make=make, model=model, caption=caption),
+        _answer(confidence="low", caption="Auto na ulicy."),
+    )
+    assert _client(fake).describe(JPEG).caption == "Auto na ulicy."
+    assert len(fake.chats) == 2
+
+
+def test_ordinary_words_are_not_car_names() -> None:
+    caption = "Kilka kierunkowskazów i fort nad rzeką."
+    for make in ("Kia", "Ford"):
+        fake = FakeOllama(_answer(confidence="low", make=make, model=None, caption=caption))
+        assert _client(fake).describe(JPEG).caption == caption
+
+
+def test_followup_naming_another_car_is_refused() -> None:
+    fake = FakeOllama(
+        _answer(confidence="low"),
+        _answer(confidence="low", make="Audi", model="R8", caption="Audi R8 na ulicy."),
+    )
+    with pytest.raises(VisionBadAnswer):
+        _client(fake).describe(JPEG)

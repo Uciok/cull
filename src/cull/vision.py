@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 from urllib.parse import urlsplit
@@ -71,12 +72,26 @@ def _clean(value: object) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
-def _names(caption: str, *names: str | None) -> bool:
-    """Does the caption use one of the names? Prefix match: Polish inflects them ("Fordem")."""
-    return any(
-        name is not None and len(name) > 1 and re.search(rf"\b{re.escape(name)}", caption, re.I)
-        for name in names
-    )
+def _fold(text: str) -> str:
+    """Lower case without diacritics, so "Škodą" and "skoda" compare equal."""
+    plain = unicodedata.normalize("NFKD", text.lower().replace("ł", "l"))
+    return "".join(c for c in plain if not unicodedata.combining(c))
+
+
+def _pattern(word: str) -> str:
+    """Matches the word and its Polish case endings: Toyota, Toyotą; Ford, Fordem."""
+    stem = word[:-1] if len(word) > 2 and word[-1] in "aeiouy" else word
+    if len(stem) > 2:
+        return rf"\b{re.escape(stem)}\w{{0,4}}\b"
+    ending = "[aeiouy]{1,2}" if stem != word else ""  # short stems ("Ki-a") match too much
+    return rf"\b{re.escape(stem)}{ending}\b"
+
+
+def _names(caption: str, names: list[str | None]) -> bool:
+    """Does the caption use any of the names, or a word of them ("Mercedes" of "Mercedes-Benz")?"""
+    text = _fold(caption)
+    words = {w for n in names if n for w in re.split(r"[\s\-/]+", _fold(n)) if len(w) > 1}
+    return any(re.search(_pattern(w), text) for w in words)
 
 
 class VisionClient:
@@ -111,6 +126,8 @@ class VisionClient:
             local = False
         if not local:
             raise VisionUnavailable("CULL_VISION_URL must be a local address: photos stay here")
+        if re.search(r"[:\-]cloud$", self.model):
+            raise VisionUnavailable(f"{self.model} is a cloud model: photos stay on this machine")
         body = self._request("GET", "/api/tags")
         listed = body.get("models") if isinstance(body, dict) else None
         wanted = self.model if ":" in self.model else f"{self.model}:latest"
@@ -123,30 +140,25 @@ class VisionClient:
             raise VisionUnavailable(f"{self.model} is a cloud model: photos stay on this machine")
 
     def describe(self, jpeg: bytes) -> Description:
-        self.check()
-        messages: list[dict[str, Any]] = [
-            {"role": "user", "content": PROMPT, "images": [base64.b64encode(jpeg).decode()]}
-        ]
-        d, guessed = self._ask(messages)
-        if d.confidence == "low" and _names(d.caption, *guessed):
-            # The car was dropped, so the caption must not present the guess as a fact.
-            # The image stays in the last message, where every model looks for it.
-            retry = {**messages[0], "content": f"{PROMPT}\n\n{NO_NAME}"}
-            d2, _ = self._ask([retry])
-            if _names(d2.caption, *guessed):
-                raise VisionBadAnswer("the caption names a car the model is not sure about")
-            d = Description(None, None, "low", d2.caption)
-        return d
+        image = base64.b64encode(jpeg).decode()
+        d, guessed = self._ask(PROMPT, image)
+        if d.confidence != "low" or not _names(d.caption, guessed):
+            return d
+        # The car was dropped, so the caption must not present the guess as a fact.
+        second, guessed_again = self._ask(f"{PROMPT}\n\n{NO_NAME}", image)
+        if _names(second.caption, [*guessed, *guessed_again]):
+            raise VisionBadAnswer("the caption names a car the model is not sure about")
+        return Description(None, None, "low", second.caption)
 
-    def _ask(
-        self, messages: list[dict[str, Any]]
-    ) -> tuple[Description, tuple[str | None, str | None]]:
+    def _ask(self, prompt: str, image: str) -> tuple[Description, list[str | None]]:
+        """One question about the photo; returns the answer and the names the model gave."""
+        self.check()  # before every single time the photo is sent
         body = self._request(
             "POST",
             "/api/chat",
             json={
                 "model": self.model,
-                "messages": messages,
+                "messages": [{"role": "user", "content": prompt, "images": [image]}],
                 "stream": False,
                 "think": False,  # newer models reason at length by default; not needed here
                 "format": ANSWER_SCHEMA,
@@ -165,7 +177,7 @@ class VisionClient:
         if caption is None or confidence not in ("low", "medium", "high"):
             raise VisionBadAnswer("the model did not answer in the expected format")
         if not visible:
-            return Description(None, None, None, caption), (None, None)
+            return Description(None, None, None, caption), []
         if confidence == "low" or make is None:
-            return Description(None, None, "low", caption), (make, model)
-        return Description(make, model, cast(Confidence, confidence), caption), (make, model)
+            return Description(None, None, "low", caption), [make, model]
+        return Description(make, model, cast(Confidence, confidence), caption), [make, model]
