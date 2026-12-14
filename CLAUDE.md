@@ -25,6 +25,7 @@ Roadmap and decisions: `docs/adr/`, milestone plans in `docs/superpowers/plans/`
 - `make test-db` — throwaway Postgres; tests need `CULL_TEST_DATABASE_URL` (it prints it)
 - `make up` / `down` / `logs` / `ps` — docker compose stack (`deploy/compose/compose.yaml`)
 - `make eval` — evaluation report on reviewed (exported) folders; needs the stack running
+- `make vision-trial PHOTOS=... MODELS="a b"` — compare local vision models (report in `out/`)
 - `make k8s-up` / `k8s-down` / `k8s-status` — the k3s demo (Lima + Ansible + OpenTofu + Helm)
 - `make ui-install` / `ui-dev` / `ui-test` — Vue UI in `ui/` (Node 22 via npx; local Node may differ)
 
@@ -69,3 +70,10 @@ Roadmap and decisions: `docs/adr/`, milestone plans in `docs/superpowers/plans/`
 - Pin k3s, chart versions, providers (lock file) and the Ubuntu image; tool minimums live in
   `infra/check-tools.sh`.
 
+## Photo descriptions (M7)
+- Photos go only to Ollama on this machine. Every call goes through `cull.vision.VisionClient`,
+  which checks the address and refuses cloud models before each photo (ADR 0013).
+- Descriptions never touch labels, overrides or `reviewed_at`.
+- `cull.worker.vision` stays light (no MediaPipe, no RAW): the api imports it. Its queue and
+  compose service are separate from the analysis worker.
+- Tests use a fake Ollama. Trial reports contain photos: they stay in `out/`, never in the repo.
