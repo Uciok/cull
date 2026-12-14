@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 
+import redis
 from dramatiq.middleware.prometheus import Prometheus
 
 from cull.db import make_sessionmaker
@@ -15,6 +16,7 @@ from cull.settings import load_settings
 from cull.storage import S3Storage
 from cull.vision import VisionClient
 from cull.worker import vision
+from cull.worker.alive import start_beating
 
 configure_logging("vision")
 settings = load_settings(os.environ)
@@ -34,3 +36,5 @@ vision.configure(
 )
 broker = vision.broker
 broker.add_middleware(Prometheus())
+if settings.redis_url:
+    start_beating(redis.Redis.from_url(settings.redis_url, socket_timeout=5))

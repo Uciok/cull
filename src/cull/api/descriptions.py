@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, status
@@ -23,6 +24,8 @@ from cull.vision import VisionUnavailable
 from cull.worker.vision import describe_photo
 
 STATUS_TTL_S = 10.0
+# Longer than the worker can hold its few prefetched messages after the queue looks empty.
+LOST_AFTER = timedelta(minutes=45)
 
 log = get_logger("cull.api")
 
@@ -80,6 +83,13 @@ def install(app: FastAPI, deps: Deps) -> None:
                 status.HTTP_503_SERVICE_UNAVAILABLE, "the task queue is not available"
             ) from e
 
+    def queue_is_empty() -> bool:
+        try:
+            lengths = deps.queue_lengths()
+        except Exception:
+            return False  # unknown, so assume the requests are still there
+        return "vision" in lengths and lengths["vision"] + lengths.get("vision.DQ", 0) == 0
+
     @app.get("/vision")
     def vision_status() -> VisionStatus:
         """Can photos be described right now, and if not, why."""
@@ -111,6 +121,8 @@ def install(app: FastAPI, deps: Deps) -> None:
     def list_descriptions(job_id: UUID) -> list[DescriptionOut]:
         with deps.sessions() as s:
             _job(s, job_id)
+            if queue_is_empty():
+                ds.expire(s, job_id, LOST_AFTER)
             return [_out(photo_id, row) for photo_id, row in ds.for_job(s, job_id)]
 
     @app.post("/jobs/{job_id}/descriptions", status_code=status.HTTP_202_ACCEPTED)

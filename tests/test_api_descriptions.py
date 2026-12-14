@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from cull import descriptions as ds
 from cull.api.app import create_app
 from cull.config import Config
-from cull.db import Job, Override, Photo
+from cull.db import DescriptionRow, Job, Override, Photo
 from cull.deps import Deps
 from cull.jobs import create_job, register_photos
 from cull.settings import load_settings
@@ -181,3 +182,27 @@ def test_descriptions_never_change_decisions(env: Env) -> None:
     )
     env.client.delete(f"/jobs/{env.job}/descriptions")
     assert state() == before
+
+
+def test_lost_requests_end_as_errors_only_when_the_queue_is_empty(env: Env) -> None:
+    lengths = {"vision": 1, "vision.DQ": 0}
+    deps = replace(env.deps, queue_lengths=lambda: lengths)
+    url = f"/jobs/{env.job}/descriptions"
+    with TestClient(create_app(deps, Config())) as client:
+        client.post(f"/photos/{env.photos['a.ARW']}/description")
+        with env.sessions() as s:
+            s.execute(
+                update(DescriptionRow).values(updated_at=datetime.now(UTC) - timedelta(hours=1))
+            )
+            s.commit()
+        assert client.get(url).json()[0]["status"] == "pending"  # still waiting in the queue
+        lengths["vision"] = 0
+        assert client.get(url).json()[0]["status"] == "error"
+
+
+def test_redis_down_does_not_break_the_list(env: Env) -> None:
+    def down() -> dict[str, int]:
+        raise ConnectionError("redis down")
+
+    with TestClient(create_app(replace(env.deps, queue_lengths=down), Config())) as client:
+        assert client.get(f"/jobs/{env.job}/descriptions").status_code == 200
