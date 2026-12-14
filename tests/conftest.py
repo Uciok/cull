@@ -75,7 +75,7 @@ def sessionmaker_for(url: str) -> sessionmaker[Session]:
 def sessions(db_url: str) -> Iterator[sessionmaker[Session]]:
     factory = sessionmaker_for(db_url)
     with factory() as s:
-        s.execute(text("TRUNCATE jobs, photos, overrides CASCADE"))
+        s.execute(text("TRUNCATE jobs, photos, overrides, descriptions CASCADE"))
         s.commit()
     yield factory
     factory.kw["bind"].dispose()

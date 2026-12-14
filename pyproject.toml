@@ -10,6 +10,7 @@ dependencies = [
     "boto3>=1.44.21",
     "dramatiq[redis]>=2.2.1",
     "fastapi>=0.166.0",
+    "httpx2>=2.18.1",
     "imagehash>=4.3",
     "mediapipe>=0.10.14",
     "numpy>=1.26",
@@ -27,7 +28,6 @@ cull = "cull.cli:main"
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.18.1",
     "mypy>=1.11",
     "pytest>=8.3",
     "ruff>=0.6",

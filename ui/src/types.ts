@@ -72,3 +72,27 @@ export interface ExportResult {
     failed: { path: string; error: string }[]
   }
 }
+
+export interface VisionStatus {
+  available: boolean
+  model: string | null
+  reason: string | null
+}
+
+export interface Description {
+  photo_id: string
+  status: 'pending' | 'done' | 'error'
+  make: string | null
+  model: string | null
+  confidence: 'low' | 'medium' | 'high' | null // null: no car in the photo
+  caption: string | null
+  edited: boolean
+  vision_model: string | null
+  error: string | null
+}
+
+export interface DescriptionEdit {
+  make: string | null
+  model: string | null
+  caption: string
+}

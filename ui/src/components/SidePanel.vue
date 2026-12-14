@@ -53,6 +53,8 @@ const fmt = (n: number, digits = 1) => n.toFixed(digits).replace('.', ',')
     <p v-if="item.frames.length > 1" class="burst num">
       Seria: {{ item.frames.length }} klatek<template v-if="burstSpan"> w {{ burstSpan }} s</template>
     </p>
+
+    <slot />
   </aside>
 </template>
 

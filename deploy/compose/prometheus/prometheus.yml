@@ -11,3 +11,7 @@ scrape_configs:
     # Dramatiq's Prometheus middleware, aggregated over all worker processes.
     static_configs:
       - targets: ["worker:9191"]
+  - job_name: vision
+    # Photo descriptions; down whenever the compose profile `gpu` is off, which is fine.
+    static_configs:
+      - targets: ["vision:9191"]

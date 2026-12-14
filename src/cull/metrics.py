@@ -67,3 +67,29 @@ class TimedDetector:
     def detect(self, bgr: np.ndarray) -> list[Face]:
         with stage("faces"):
             return self.inner.detect(bgr)
+
+
+VISION_BUCKETS = (1, 2.5, 5, 10, 15, 20, 30, 45, 60, 120, 300)
+
+
+@cache
+def _vision_seconds() -> Histogram:
+    from prometheus_client import Histogram
+
+    return Histogram(
+        "cull_vision_seconds", "Time to describe one photo with the local model.",
+        buckets=VISION_BUCKETS,
+    )  # fmt: skip
+
+
+@cache
+def _vision_photos() -> Counter:
+    from prometheus_client import Counter
+
+    return Counter("cull_vision_photos", "Photos sent to be described, by outcome.", ["outcome"])
+
+
+def photo_described(outcome: Literal["done", "error"], seconds: float | None) -> None:
+    _vision_photos().labels(outcome=outcome).inc()
+    if seconds is not None:
+        _vision_seconds().observe(seconds)

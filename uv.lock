@@ -209,6 +209,7 @@ dependencies = [
     { name = "boto3" },
     { name = "dramatiq", extra = ["redis"] },
     { name = "fastapi" },
+    { name = "httpx2" },
     { name = "imagehash" },
     { name = "mediapipe" },
     { name = "numpy" },
@@ -223,7 +224,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx2" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -235,6 +235,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.44.21" },
     { name = "dramatiq", extras = ["redis"], specifier = ">=2.2.1" },
     { name = "fastapi", specifier = ">=0.166.0" },
+    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "imagehash", specifier = ">=4.3" },
     { name = "mediapipe", specifier = ">=0.10.14" },
     { name = "numpy", specifier = ">=1.26" },
@@ -249,7 +250,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "mypy", specifier = ">=1.11" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "ruff", specifier = ">=0.6" },

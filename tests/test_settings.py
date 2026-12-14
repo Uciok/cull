@@ -54,3 +54,11 @@ def test_export_enabled_values(value: str) -> None:
 def test_export_switch_rejects_unknown_values(value: str) -> None:
     with pytest.raises(ValueError, match="CULL_EXPORT_ENABLED"):
         load_settings({"CULL_DATABASE_URL": "db", "CULL_EXPORT_ENABLED": value})
+
+
+def test_vision_is_off_unless_a_model_is_set() -> None:
+    off = load_settings({"CULL_DATABASE_URL": "db", "CULL_VISION_MODEL": " "})
+    assert off.vision_model is None
+    assert off.vision_url == "http://host.docker.internal:11434"
+    on = load_settings({"CULL_DATABASE_URL": "db", "CULL_VISION_MODEL": "eye:4b"})
+    assert on.vision_model == "eye:4b"

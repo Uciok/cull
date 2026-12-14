@@ -18,7 +18,7 @@ Photos never leave the machine and originals are never modified.
 | M4 — Prometheus / Grafana / Loki | ✅ `make up` → http://127.0.0.1:3000 |
 | M5 — Full CI/CD + evaluation | ✅ images on GHCR · `make eval` |
 | M6 — k3s + Ansible + OpenTofu | ✅ `make k8s-up` → http://127.0.0.1:18080 |
-| M7 — Local vision model (Ollama) | planned |
+| M7 — Local vision model (Ollama) | ✅ "Opisz" in the review UI |
 
 ## How it works
 
@@ -108,6 +108,32 @@ hand to export that photo again ([ADR 0008](docs/adr/0008-export-next-to-photos.
 
 UI development: `make ui-install`, then `make ui-dev` (Vite on <http://localhost:5173>, proxying
 `/api` to the running api) and `make ui-test`. These run on Node 22 LTS via `npx`.
+
+## Photo descriptions
+
+In the review, **Opisz** asks a vision model on your Mac for the car in the photo and a short
+Polish draft for an Instagram post. **Opisz wybrane** does it in the background for every kept
+photo. You can edit, copy and regenerate the text. It never changes keep/maybe/reject.
+
+Off by default. To turn it on, with [Ollama](https://ollama.com) installed and running:
+
+```bash
+ollama pull qwen3.5:4b
+```
+
+Set `COMPOSE_PROFILES=gpu` and `CULL_VISION_MODEL=qwen3.5:4b` in `.env`, then run `make up`.
+(To turn it off again, clear both and run `make down` and `make up`.)
+
+Photos stay on the machine: cull refuses any address other than this computer and any Ollama
+*cloud* model, before every photo. As a second lock you can switch off Ollama's cloud
+features altogether by starting it with `OLLAMA_NO_CLOUD=1`. When the model is not sure about the car, the panel says
+"nie wiem". Expect about 12 s per photo on an M1. To compare other models on your own photos:
+
+```bash
+make vision-trial PHOTOS="/path/to/folder" MODELS="model-a model-b"   # report in out/, local only
+```
+
+Details: [ADR 0013](docs/adr/0013-local-vision-model.md).
 
 ## Observability
 

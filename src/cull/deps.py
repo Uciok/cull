@@ -21,3 +21,5 @@ class Deps:
     redis_ping: Callable[[], bool]
     # Messages waiting per Dramatiq queue (Redis LLEN); raises when Redis is unreachable.
     queue_lengths: Callable[[], dict[str, int]] = field(default=lambda: {})
+    # Raises VisionUnavailable when the local model cannot be used right now.
+    vision_check: Callable[[], None] = field(default=lambda: None)

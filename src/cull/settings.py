@@ -37,6 +37,9 @@ class Settings:
     export_root: Path  # writable mount of the photos folder, used only to create .xmp
     stuck_after: timedelta  # no progress for this long while jobs wait -> "stuck" (alert)
     export_enabled: bool = True  # False where photos are read-only everywhere (k3s demo)
+    # Photo descriptions (M7): off unless a model is set. The address must be this machine.
+    vision_url: str = "http://host.docker.internal:11434"
+    vision_model: str | None = None
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
@@ -56,4 +59,6 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         export_root=Path(env.get("CULL_EXPORT_ROOT", "/export")),
         stuck_after=timedelta(minutes=float(env.get("CULL_STUCK_AFTER_MINUTES", "10"))),
         export_enabled=_flag(env, "CULL_EXPORT_ENABLED", default=True),
+        vision_url=env.get("CULL_VISION_URL") or Settings.vision_url,
+        vision_model=env.get("CULL_VISION_MODEL", "").strip() or None,
     )
