@@ -6,6 +6,7 @@ that arrives after an edit, a stop or a newer request changes nothing.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -124,7 +125,8 @@ def cancel(s: Session, photo_paths: list[str]) -> int:
     kept = s.execute(
         update(D).where(*waiting, D.caption.is_not(None)).values(status="done", request_id=None)
     )
-    gone = s.execute(delete(D).where(*waiting))
+    # Never a row with a text: it may have become pending since the statement above.
+    gone = s.execute(delete(D).where(*waiting, D.caption.is_(None)))
     s.commit()
     return cast(CursorResult[Any], kept).rowcount + cast(CursorResult[Any], gone).rowcount
 
@@ -132,6 +134,27 @@ def cancel(s: Session, photo_paths: list[str]) -> int:
 def stop(s: Session, job_id: UUID) -> int:
     paths = s.scalars(select(Photo.photo_path).where(Photo.job_id == job_id)).all()
     return cancel(s, list(paths))
+
+
+def expire(s: Session, job_id: UUID, older_than: timedelta) -> int:
+    """End requests whose message is gone (a flushed queue, a crash between commit and send)."""
+    paths = select(Photo.photo_path).where(Photo.job_id == job_id)
+    result = s.execute(
+        update(D)
+        .where(
+            D.photo_path.in_(paths),
+            D.status == "pending",
+            D.updated_at < func.now() - older_than,
+        )
+        .values(
+            status=case((D.caption.is_not(None), "done"), else_="error"),
+            request_id=None,
+            error="the request was lost, try again",
+        )
+        .execution_options(synchronize_session=False)
+    )
+    s.commit()
+    return cast(CursorResult[Any], result).rowcount
 
 
 def for_job(s: Session, job_id: UUID) -> list[tuple[UUID, DescriptionRow]]:

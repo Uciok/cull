@@ -1,4 +1,6 @@
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -7,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from cull import descriptions as ds
 from cull.config import Config
-from cull.db import Job, Override, Photo
+from cull.db import DescriptionRow, Job, Override, Photo
 from cull.jobs import create_job, register_photos
 from cull.vision import Description
 
@@ -186,3 +188,45 @@ def test_survives_a_new_job_of_the_same_folder(
 def test_unknown_request_is_not_current(sessions: sessionmaker[Session]) -> None:
     with sessions() as s:
         assert ds.is_current(s, "nope", uuid4()) is False
+
+
+def test_stop_never_deletes_a_text_that_became_pending_meanwhile(
+    sessions: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A regenerate that commits between stop's two statements must not cost the text."""
+    with sessions() as s:
+        ds.edit(s, A, None, None, "MÓJ TEKST")
+    with sessions() as s, sessions() as other:
+        execute = s.execute
+        calls = 0
+
+        def interleaved(*args: Any, **kwargs: Any) -> Any:
+            nonlocal calls
+            result = execute(*args, **kwargs)
+            calls += 1
+            if calls == 1:
+                ds.request(other, A)
+            return result
+
+        monkeypatch.setattr(s, "execute", interleaved)
+        ds.cancel(s, [A])
+    with sessions() as s:
+        row = ds.get(s, A)
+    assert row is not None and row.caption == "MÓJ TEKST"
+
+
+def test_lost_requests_expire(sessions: sessionmaker[Session], tmp_path: Path) -> None:
+    job_id, _ = _job(sessions, tmp_path, {"a.ARW": "keep", "b.ARW": "keep"})
+    with sessions() as s:
+        ds.request(s, A)
+        ds.request(s, "W/b.ARW")
+        s.execute(
+            update(DescriptionRow)
+            .where(DescriptionRow.photo_path == A)
+            .values(updated_at=datetime.now(UTC) - timedelta(hours=1))
+        )
+        s.commit()
+        assert ds.expire(s, job_id, timedelta(minutes=30)) == 1
+        a, b = ds.get(s, A), ds.get(s, "W/b.ARW")
+    assert a is not None and a.status == "error" and "lost" in (a.error or "")
+    assert b is not None and b.status == "pending"
