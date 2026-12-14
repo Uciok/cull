@@ -125,7 +125,8 @@ Set `COMPOSE_PROFILES=gpu` and `CULL_VISION_MODEL=qwen3.5:4b` in `.env`, then ru
 (To turn it off again, clear both and run `make down` and `make up`.)
 
 Photos stay on the machine: cull refuses any address other than this computer and any Ollama
-*cloud* model, before every photo. When the model is not sure about the car, the panel says
+*cloud* model, before every photo. As a second lock you can switch off Ollama's cloud
+features altogether by starting it with `OLLAMA_NO_CLOUD=1`. When the model is not sure about the car, the panel says
 "nie wiem". Expect about 12 s per photo on an M1. To compare other models on your own photos:
 
 ```bash

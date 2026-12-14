@@ -12,12 +12,17 @@ away without any visible difference.
 - **Guard in code, before every photo** (`cull.vision`). The endpoint must be `localhost`,
   `127.0.0.1` or `host.docker.internal`. The model must be in Ollama's list without `remote_host`
   or `remote_model`. System proxies are ignored and redirects are not followed. If anything
-  cannot be confirmed, nothing is sent.
+  cannot be confirmed, nothing is sent. The check runs before every request that carries the
+  photo, including the follow-up question. What remains is a gap of milliseconds between the
+  check and the request, if someone swaps the model at that moment; `OLLAMA_NO_CLOUD=1` closes it.
 - **Ollama runs natively** on macOS for Metal; containers on a Mac get no GPU.
 - **Own queue and service** (`vision`, compose profile `gpu`), one photo at a time. An analysis
   started during a batch took as long as without one.
 - **"Nie wiem" is enforced by code.** Low confidence removes make and model. If the caption still
   names that car, the model is asked once more without it, and then the result is refused.
+- **Nothing waits forever.** The worker leaves a sign of life in Redis every 10 s; without it the
+  api says the service is not running. A request whose message was lost becomes an error after
+  45 minutes.
 - **Stored per file**, like manual decisions. Every request has an id and only the awaited one may
   write, so a late result never replaces an edit, a stop or a newer request.
 - **Descriptions never touch decisions**: no labels, overrides or `reviewed_at`.

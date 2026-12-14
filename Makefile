@@ -51,8 +51,9 @@ up: models .env
 	@echo "api: http://127.0.0.1:8000/docs"
 	@echo "grafana: http://127.0.0.1:3000"
 
+# All profiles, so turning descriptions off in .env cannot leave their service running.
 down:
-	$(COMPOSE) down
+	$(COMPOSE) --profile "*" down
 
 logs:
 	$(COMPOSE) logs -f --tail=100
