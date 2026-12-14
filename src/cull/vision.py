@@ -43,7 +43,8 @@ Opisujesz zdjęcie fotografa. Odpowiedz wyłącznie obiektem JSON.
 - confidence: high, gdy znaczek lub napis jest czytelny; medium, gdy rozpoznajesz bryłę;
   low, gdy zgadujesz.
 - caption: szkic opisu posta na Instagram po polsku, 1-3 zdania, naturalny ton, bez hashtagów
-  i emoji. Pisz tylko o tym, co widać. Nie wymyślaj miejsc, dat, nazwisk ani danych technicznych."""
+  i emoji. Pisz tylko o tym, co widać, i nie wspominaj o tym, czego na zdjęciu nie ma.
+  Nie wymyślaj miejsc, dat, nazwisk ani danych technicznych."""
 
 NO_NAME = """\
 Nie ma pewności, jaki to samochód. Napisz caption jeszcze raz, bez marki i modelu. Użyj ogólnego
