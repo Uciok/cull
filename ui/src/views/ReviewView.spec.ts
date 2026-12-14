@@ -67,7 +67,9 @@ describe('ReviewView', () => {
     expect(wrapper.text()).toContain('Opis pierwszego')
 
     await wrapper.findAll('button').find((b) => b.text() === 'Edytuj')!.trigger('click')
+    await flushPromises()
     const field = wrapper.find('textarea').element
+    expect(document.activeElement).toBe(field) // typing at once must land in the text
     field.dispatchEvent(
       new KeyboardEvent('keydown', { code: 'Digit8', key: '8', bubbles: true }),
     )

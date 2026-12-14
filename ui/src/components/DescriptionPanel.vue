@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 
 import type { Draft } from '../review/useDescriptions'
 import type { Description, DescriptionEdit, VisionStatus } from '../types'
@@ -50,9 +50,13 @@ function again() {
   emit('describe')
 }
 
-function edit() {
+const captionField = ref<HTMLTextAreaElement | null>(null)
+async function edit() {
   const d = props.description
   emit('draft', { make: d?.make ?? '', model: d?.model ?? '', caption: d?.caption ?? '' })
+  // Otherwise the first digits typed would go to the review as decisions (6/7/8).
+  await nextTick()
+  captionField.value?.focus()
 }
 function change(field: keyof Draft, e: Event) {
   if (props.draft)
@@ -72,7 +76,7 @@ function save() {
       <label>Model <input :value="draft.model" maxlength="80" @input="change('model', $event)" /></label>
       <label>
         Opis
-        <textarea :value="draft.caption" rows="7" maxlength="2200" @input="change('caption', $event)" />
+        <textarea ref="captionField" :value="draft.caption" rows="7" maxlength="2200" @input="change('caption', $event)" />
       </label>
       <div class="actions">
         <button type="submit" :disabled="!draft.caption.trim()" @click.prevent="save">Zapisz</button>

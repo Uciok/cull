@@ -21,6 +21,7 @@ export interface Draft {
 }
 
 const POLL_MS = 2000
+const CHECK_MS = 15_000
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** Kept photos "Opisz wybrane" would describe: mirrors the API's own choice. */
@@ -47,6 +48,7 @@ export function useDescriptions(
   )
 
   let timer: ReturnType<typeof setTimeout> | undefined
+  let checkTimer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
   // Bumped by every action: an answer to an older poll must not undo a newer action.
   let version = 0
@@ -75,13 +77,28 @@ export function useDescriptions(
     }, POLL_MS)
   }
 
+  let answered = false // the last check got an answer, as opposed to a failed request
   async function checkVision(): Promise<void> {
     try {
       status.value = await client.getVision()
+      answered = true
     } catch (e) {
+      answered = false
       status.value = { available: false, model: null, reason: errorText(e) }
     }
   }
+
+  // Ask again while the model is away (it may come back) or photos wait for it (it may stop).
+  function scheduleCheck(): void {
+    clearTimeout(checkTimer)
+    const away = !status.value.available && status.value.reason !== null && !turnedOff()
+    if (disposed || !(away || pendingCount.value > 0)) return
+    checkTimer = setTimeout(async () => {
+      await checkVision()
+      scheduleCheck()
+    }, CHECK_MS)
+  }
+  const turnedOff = () => answered && status.value.model === null
 
   async function run(what: string, action: () => Promise<void>): Promise<void> {
     error.value = null
@@ -92,6 +109,7 @@ export function useDescriptions(
       await checkVision()
     }
     schedule()
+    scheduleCheck()
   }
 
   return {
@@ -128,6 +146,7 @@ export function useDescriptions(
     dispose: () => {
       disposed = true
       clearTimeout(timer)
+      clearTimeout(checkTimer)
     },
   }
 }

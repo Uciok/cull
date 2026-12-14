@@ -135,6 +135,42 @@ describe('useDescriptions', () => {
     d.dispose()
   })
 
+  it('notices by itself that the model is back, and stops asking then', async () => {
+    const c = client()
+    c.getVision.mockResolvedValueOnce({ ...on, available: false, reason: 'Ollama is not running' })
+    const d = useDescriptions('job', c)
+    await d.load()
+    expect(d.status.value.available).toBe(false)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(d.status.value.available).toBe(true)
+    const asked = c.getVision.mock.calls.length
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(c.getVision).toHaveBeenCalledTimes(asked)
+    d.dispose()
+  })
+
+  it('does not keep asking when descriptions are turned off', async () => {
+    const c = client()
+    c.getVision.mockResolvedValue({ available: false, model: null, reason: 'turned off' })
+    const d = useDescriptions('job', c)
+    await d.load()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(c.getVision).toHaveBeenCalledTimes(1)
+    d.dispose()
+  })
+
+  it('checks the model while photos wait, so a stopped one is noticed', async () => {
+    const c = client()
+    const d = useDescriptions('job', c)
+    await d.load()
+    c.listDescriptions.mockResolvedValue([pendingOf('a')])
+    await d.describe('a')
+    c.getVision.mockResolvedValue({ ...on, available: false, reason: 'not running' })
+    await vi.advanceTimersByTimeAsync(16_000)
+    expect(d.status.value.reason).toBe('not running')
+    d.dispose()
+  })
+
   it('keeps an unsaved text when another photo is shown, until it is saved', async () => {
     const d = useDescriptions('job', client())
     d.drafts.set('a', { make: '', model: '', caption: 'W połowie' })
