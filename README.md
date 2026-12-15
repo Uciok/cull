@@ -111,8 +111,8 @@ UI development: `make ui-install`, then `make ui-dev` (Vite on <http://localhost
 
 ## Photo descriptions
 
-In the review, **Opisz** asks a vision model on your Mac for the car in the photo and a short
-Polish draft for an Instagram post. **Opisz wybrane** does it in the background for every kept
+In the review, **Opisz** asks a vision model on your Mac for the car in the photo and a
+one-sentence Polish draft for an Instagram post. **Opisz wybrane** does it in the background for every kept
 photo. You can edit, copy and regenerate the text. It never changes keep/maybe/reject.
 
 Off by default. To turn it on, with [Ollama](https://ollama.com) installed and running:
