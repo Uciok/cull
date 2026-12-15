@@ -45,6 +45,7 @@ def export_job(s: Session, job_id: UUID, export_root: Path) -> ExportResult:
         .order_by(Photo.rel_path)
     )
     result = ExportResult()
+    job_folder = (export_root / job.path).resolve()
     for photo, override in rows:
         if override is None and (photo.status == "error" or photo.label is None):
             result.skipped_error.append(photo.rel_path)
@@ -58,8 +59,17 @@ def export_job(s: Session, job_id: UUID, export_root: Path) -> ExportResult:
             reasons = tuple(photo.reasons)
         content = render_xmp(styles[label], Decision(label, reasons))
         target = export_root / job.path / PurePosixPath(photo.rel_path).with_suffix(".xmp")
+        # Only next to the photo, in its existing folder: never create folders (a renamed
+        # session would reappear holding only sidecars) and never follow a folder that became a
+        # link elsewhere. With the whole home folder writable, this is the guard (ADR 0008).
+        if not target.parent.is_dir():
+            result.failed.append((photo.rel_path, "the folder no longer exists"))
+            continue
+        if not target.parent.resolve().is_relative_to(job_folder):
+            result.failed.append((photo.rel_path, "the folder is now a link to elsewhere"))
+            continue
         try:
-            status = write_xmp(target, content)
+            status = write_xmp(target, content, create_dirs=False)
         except OSError as e:  # one unwritable folder must not abort the rest
             result.failed.append((photo.rel_path, f"{e.strerror or e}"))
             continue
