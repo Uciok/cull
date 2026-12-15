@@ -194,6 +194,15 @@ def test_folders_nested_and_validation(env: Env) -> None:
     assert env.client.get("/folders", params={"path": "nope"}).status_code == 404
 
 
+def test_symlinked_folders_are_not_listed(env: Env) -> None:
+    """/Volumes/Macintosh HD points at the whole disk: it must not appear (or be walked)."""
+    _touch(env.root / "Real" / "a.jpg")
+    (env.root / "Whole disk").symlink_to("/")
+    (env.root / "Inside").symlink_to(env.root / "Real")
+    names = [f["name"] for f in env.client.get("/folders").json()["folders"]]
+    assert names == ["Real"]
+
+
 def test_folder_count_stops_at_the_limit(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     """A code folder with 180k files must not hold up the list (FOLDER_SCAN_LIMIT)."""
     from cull.api import app as api_app

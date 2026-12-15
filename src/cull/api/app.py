@@ -125,7 +125,12 @@ def list_folders(root: Path, rel: str) -> FolderList:
     base = root.resolve()
     folder = base if rel == "" else _resolve_or_http(root, rel)
     subdirs = sorted(
-        (d for d in folder.iterdir() if d.is_dir() and not d.name.startswith(".")),
+        # Symlinked folders are skipped: /Volumes/Macintosh HD points at the whole disk.
+        (
+            d
+            for d in folder.iterdir()
+            if d.is_dir() and not d.is_symlink() and not d.name.startswith(".")
+        ),
         key=lambda d: d.name,
     )
     return FolderList(

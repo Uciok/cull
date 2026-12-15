@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 
@@ -23,6 +23,19 @@ def _flag(env: Mapping[str, str], name: str, default: bool) -> bool:
     raise ValueError(f"{name} must be one of true/false, 1/0, yes/no, on/off; got {env[name]!r}")
 
 
+def _host_roots(value: str) -> dict[str, Path]:
+    """`Name=/abs/path;Other=/abs/path`; a mistake fails at startup, not on the first paste."""
+    roots: dict[str, Path] = {}
+    for item in filter(None, (part.strip() for part in value.split(";"))):
+        name, sep, path = (x.strip() for x in item.partition("="))
+        if not sep or not name or "/" in name or not path.startswith("/") or name in roots:
+            raise ValueError(
+                f"CULL_HOST_ROOTS must look like Mac=/Users/me;Dyski=/Volumes: {item!r}"
+            )
+        roots[name] = Path(path)
+    return roots
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str
@@ -40,6 +53,9 @@ class Settings:
     # Photo descriptions (M7): off unless a model is set. The address must be this machine.
     vision_url: str = "http://host.docker.internal:11434"
     vision_model: str | None = None
+    # Host folders behind the named top folders of photos_root (compose: Mac=$HOME;Dyski=/Volumes),
+    # to turn a path pasted from Finder into a job path. Empty: pasting is off (k3s demo).
+    host_roots: dict[str, Path] = field(default_factory=dict)
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
@@ -61,4 +77,5 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         export_enabled=_flag(env, "CULL_EXPORT_ENABLED", default=True),
         vision_url=env.get("CULL_VISION_URL") or Settings.vision_url,
         vision_model=env.get("CULL_VISION_MODEL", "").strip() or None,
+        host_roots=_host_roots(env.get("CULL_HOST_ROOTS", "")),
     )
