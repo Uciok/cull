@@ -1,8 +1,9 @@
+import unicodedata
 from pathlib import Path
 
 import pytest
 
-from cull.paths import InvalidJobPath, JobFolderNotFound, photo_key, resolve_job_path
+from cull.paths import InvalidJobPath, JobFolderNotFound, from_host, photo_key, resolve_job_path
 
 
 @pytest.mark.parametrize("rel", ["../etc", "/etc", "a/../../b", "", "."])
@@ -51,3 +52,49 @@ def test_photo_key_is_unicode_normalized() -> None:
         nfc, "zdjęcie.ARW"
     )
     assert photo_key(nfd, "a.ARW") == unicodedata.normalize("NFC", photo_key(nfd, "a.ARW"))
+
+
+# Two roots on purpose: compose has one (Mac), but the conversion must work for several.
+ROOTS = {"Mac": Path("/Users/me"), "Dyski": Path("/Volumes")}
+
+
+@pytest.mark.parametrize(
+    ("pasted", "expected"),
+    [
+        ("/Users/me/Desktop/Sesja", "Mac/Desktop/Sesja"),
+        ("'/Users/me/Desktop/Sesja ślub'", "Mac/Desktop/Sesja ślub"),  # Finder quotes spaces
+        ('"/Users/me/Desktop/Sesja"', "Mac/Desktop/Sesja"),
+        ("  /Users/me/Desktop/Sesja/  \n", "Mac/Desktop/Sesja"),
+        ("~/Desktop/x", "Mac/Desktop/x"),
+        ("/Volumes/SSD/2026/Wesele", "Dyski/SSD/2026/Wesele"),
+        ("/Users/me", "Mac"),
+        ("/Users/me/a/../b", "Mac/b"),
+        (unicodedata.normalize("NFD", "/Users/me/Łódź"), "Mac/Łódź"),
+    ],
+)
+def test_from_host(pasted: str, expected: str) -> None:
+    assert from_host(pasted, ROOTS) == expected
+
+
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        "/etc",
+        "/Users/meme/x",
+        "/Users/me/../other",
+        "Desktop/Sesja",
+        "",
+        "  ",
+        "~other/x",
+        "/Users/me/a\x00b",
+        "/Users/me/" + "x" * 5000,
+    ],  # fmt: skip
+)
+def test_from_host_refuses_paths_outside(pasted: str) -> None:
+    with pytest.raises(InvalidJobPath):
+        from_host(pasted, ROOTS)
+
+
+def test_from_host_prefers_the_deepest_root() -> None:
+    roots = {"Mac": Path("/Users/me"), "Zdjecia": Path("/Users/me/Pictures")}
+    assert from_host("/Users/me/Pictures/a", roots) == "Zdjecia/a"

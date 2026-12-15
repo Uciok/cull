@@ -159,3 +159,13 @@ def test_count_photos_never_enters_hidden_folders(tmp_path: Path) -> None:
         _empty(tmp_path / ".venv" / f"{i}.py")
     _empty(tmp_path / "a.jpg")
     assert count_photos(tmp_path, limit=10) == (1, True)
+
+
+def test_count_photos_stops_at_the_deadline(tmp_path: Path) -> None:
+    import time
+
+    from cull.pipeline import count_photos
+
+    _empty(tmp_path / "a.jpg")
+    assert count_photos(tmp_path, limit=1000, deadline=time.monotonic() - 1) == (0, False)
+    assert count_photos(tmp_path, limit=1000, deadline=time.monotonic() + 60) == (1, True)

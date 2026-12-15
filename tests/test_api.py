@@ -1,5 +1,7 @@
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -14,6 +16,9 @@ from cull.models import Metrics
 from cull.settings import load_settings
 from cull.storage import MemoryStorage
 from cull.worker import actors
+
+# The api only answers local host names (DNS rebinding); TestClient says "testserver".
+LocalClient = partial(TestClient, base_url="http://127.0.0.1")
 
 FOLDER = "Wesele Ania i Łukasz"
 
@@ -53,7 +58,7 @@ def env(sessions: sessionmaker[Session], tmp_path: Path) -> Iterator[Env]:
         }
     )
     deps = Deps(settings, sessions, storage, lambda: None, lambda: True)
-    with TestClient(create_app(deps, Config())) as client:
+    with LocalClient(create_app(deps, Config())) as client:
         yield Env(client, sessions, tmp_path, storage, deps)
     actors.broker.flush_all()
 
@@ -177,9 +182,10 @@ def test_folders_lists_subfolders_with_recursive_counts(env: Env) -> None:
     assert r == {
         "path": "",
         "folders": [
-            {"name": "A", "path": "A", "photos": 2, "complete": True},
-            {"name": "B", "path": "B", "photos": 0, "complete": True},
+            {"name": "A", "path": "A", "photos": 2, "complete": True, "analysable": True},
+            {"name": "B", "path": "B", "photos": 0, "complete": True, "analysable": True},
         ],
+        "analysable": False,
     }
 
 
@@ -188,10 +194,32 @@ def test_folders_nested_and_validation(env: Env) -> None:
     r = env.client.get("/folders", params={"path": "A"}).json()
     assert r == {
         "path": "A",
-        "folders": [{"name": "sub", "path": "A/sub", "photos": 1, "complete": True}],
+        "folders": [
+            {"name": "sub", "path": "A/sub", "photos": 1, "complete": True, "analysable": True}
+        ],
+        "analysable": True,
     }
     assert env.client.get("/folders", params={"path": "../x"}).status_code == 400
     assert env.client.get("/folders", params={"path": "nope"}).status_code == 404
+
+
+def test_folder_list_has_a_time_budget(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A home folder with a huge Library must not hold the list for seconds."""
+    from cull.api import app as api_app
+
+    monkeypatch.setattr(api_app, "FOLDER_LIST_BUDGET_S", 0.0)
+    _touch(env.root / "A" / "a.jpg")
+    (folder,) = env.client.get("/folders").json()["folders"]
+    assert (folder["name"], folder["complete"]) == ("A", False)
+
+
+def test_symlinked_folders_are_not_listed(env: Env) -> None:
+    """/Volumes/Macintosh HD points at the whole disk: it must not appear (or be walked)."""
+    _touch(env.root / "Real" / "a.jpg")
+    (env.root / "Whole disk").symlink_to("/")
+    (env.root / "Inside").symlink_to(env.root / "Real")
+    names = [f["name"] for f in env.client.get("/folders").json()["folders"]]
+    assert names == ["Real"]
 
 
 def test_folder_count_stops_at_the_limit(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -205,7 +233,7 @@ def test_folder_count_stops_at_the_limit(env: Env, monkeypatch: pytest.MonkeyPat
         _touch(env.root / "Code" / "deps" / f"{i:02}.js")
     _touch(env.root / "Code" / "zz" / "logo.jpg")
     folders = {f["name"]: f for f in env.client.get("/folders").json()["folders"]}
-    assert folders["Shoot"] == {"name": "Shoot", "path": "Shoot", "photos": 3, "complete": True}
+    assert folders["Shoot"]["photos"] == 3 and folders["Shoot"]["complete"] is True
     assert folders["Code"]["complete"] is False
 
 
@@ -301,7 +329,7 @@ def test_export_disabled_writes_nothing(env: Env, tmp_path: Path) -> None:
     job_id, _ = env.job(["a.jpg"], folder="Off")
     settings = replace(env.deps.settings, export_enabled=False)
     deps = replace(env.deps, settings=settings)
-    with TestClient(create_app(deps, Config())) as client:
+    with LocalClient(create_app(deps, Config())) as client:
         r = client.post(f"/jobs/{job_id}/export")
     assert r.status_code == 403
     assert r.json()["detail"] == "export is disabled in this environment"
@@ -309,3 +337,90 @@ def test_export_disabled_writes_nothing(env: Env, tmp_path: Path) -> None:
     with env.sessions() as s:
         job = s.get(Job, job_id)
         assert job is not None and job.reviewed_at is None
+
+
+def test_pasted_path_opens_the_folder(env: Env, tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    _touch(env.root / "Mac" / "Desktop" / "Sesja" / "a.jpg")
+    settings = replace(env.deps.settings, host_roots={"Mac": Path("/Users/me")})
+    with LocalClient(create_app(replace(env.deps, settings=settings), Config())) as client:
+
+        def resolve(pasted: str) -> tuple[int, Any]:
+            r = client.get("/folders/resolve", params={"host_path": pasted})
+            return r.status_code, r.json()
+
+        assert resolve("'/Users/me/Desktop/Sesja'") == (200, {"path": "Mac/Desktop/Sesja"})
+        code, body = resolve("/Users/me/Desktop/Nope")
+        assert code == 404 and "nie ma takiego folderu" in body["detail"]
+        code, body = resolve("/etc/passwd")
+        assert code == 400 and "Mac" in body["detail"]
+    assert env.client.get("/folders/resolve", params={"host_path": "/x"}).status_code == 409
+
+
+def _with_home(env: Env) -> TestClient:
+    from dataclasses import replace
+
+    settings = replace(env.deps.settings, host_roots={"Mac": Path("/Users/me")})
+    return LocalClient(create_app(replace(env.deps, settings=settings), Config()))
+
+
+def test_the_whole_home_folder_cannot_be_analysed(env: Env) -> None:
+    _touch(env.root / "Mac" / "Desktop" / "Sesja" / "a.jpg")
+    with _with_home(env) as client:
+        r = client.post("/jobs", json={"path": "Mac"})
+        assert r.status_code == 400 and "cały folder" in r.json()["detail"]
+        top = client.get("/folders").json()
+        assert top["analysable"] is False and top["folders"][0]["analysable"] is False
+        inside = client.get("/folders", params={"path": "Mac"}).json()
+        assert inside["analysable"] is False and inside["folders"][0]["analysable"] is True
+        assert client.post("/jobs", json={"path": "Mac/Desktop/Sesja"}).status_code == 202
+
+
+def test_finder_hidden_library_is_not_listed(env: Env) -> None:
+    _touch(env.root / "Mac" / "Library" / "x.jpg")
+    _touch(env.root / "Mac" / "Pictures" / "a.jpg")
+    _touch(env.root / "Mac" / "Pictures" / "Photos Library.photoslibrary" / "b.jpg")
+    with _with_home(env) as client:
+        names = [
+            f["name"] for f in client.get("/folders", params={"path": "Mac"}).json()["folders"]
+        ]
+        assert names == ["Pictures"]
+        pics = client.get("/folders", params={"path": "Mac/Pictures"}).json()["folders"]
+        assert pics == []
+
+
+def test_unreadable_folder_is_a_clear_403(env: Env) -> None:
+    locked = env.root / "Locked"
+    locked.mkdir()
+    locked.chmod(0o000)
+    try:
+        r = env.client.get("/folders", params={"path": "Locked"})
+    finally:
+        locked.chmod(0o755)
+    assert r.status_code == 403 and "dostępu" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("pasted", ["/Users/me/a\x00b", "/Users/me/" + "x" * 5000])
+def test_odd_pasted_input_is_a_400(env: Env, pasted: str) -> None:
+    with _with_home(env) as client:
+        r = client.get("/folders/resolve", params={"host_path": pasted})
+    assert r.status_code == 400
+
+
+def test_odd_job_paths_are_400_not_500(env: Env) -> None:
+    for path in ["a\x00b", "x" * 5000]:
+        assert env.client.post("/jobs", json={"path": path}).status_code == 400
+        assert env.client.get("/folders", params={"path": path}).status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("host", "allowed"),
+    [("127.0.0.1:8000", True), ("localhost", True), ("api:8000", True), ("10.42.0.7:8000", True),
+     ("[::1]:8000", True), ("evil.example", False), ("127.0.0.1.nip.io", False)],
+)  # fmt: skip
+def test_only_local_host_names_reach_the_api(env: Env, host: str, allowed: bool) -> None:
+    """DNS rebinding: a foreign page may resolve its own name to 127.0.0.1, never to "api"."""
+    r = env.client.get("/folders", headers={"host": host})
+    assert (r.status_code != 400) is allowed
+    assert env.client.get("/healthz", headers={"host": "evil.example"}).status_code == 400

@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -20,6 +21,9 @@ from cull.settings import load_settings
 from cull.storage import MemoryStorage
 from cull.vision import Description, VisionUnavailable
 from cull.worker import vision
+
+# The api only answers local host names (DNS rebinding); TestClient says "testserver".
+LocalClient = partial(TestClient, base_url="http://127.0.0.1")
 
 CAR = Description("Porsche", "911", "high", "Porsche o zmierzchu.")
 
@@ -69,7 +73,7 @@ def env(sessions: sessionmaker[Session], tmp_path: Path) -> Iterator[Env]:
         s.execute(update(Job).values(status="done"))
         s.commit()
         photos = {name: pid for name, pid in s.execute(select(Photo.rel_path, Photo.id))}
-    with TestClient(create_app(deps, Config())) as client:
+    with LocalClient(create_app(deps, Config())) as client:
         yield Env(client, sessions, ollama, deps, job, photos)
     vision.broker.flush_all()
 
@@ -91,7 +95,7 @@ def test_status(env: Env) -> None:
 
 def test_status_when_off(env: Env) -> None:
     deps = replace(env.deps, settings=replace(env.deps.settings, vision_model=None))
-    with TestClient(create_app(deps, Config())) as client:
+    with LocalClient(create_app(deps, Config())) as client:
         body = client.get("/vision").json()
         assert body["available"] is False and "turned off" in body["reason"]
         assert client.post(f"/photos/{env.photos['a.ARW']}/description").status_code == 409
@@ -188,7 +192,7 @@ def test_lost_requests_end_as_errors_only_when_the_queue_is_empty(env: Env) -> N
     lengths = {"vision": 1, "vision.DQ": 0}
     deps = replace(env.deps, queue_lengths=lambda: lengths)
     url = f"/jobs/{env.job}/descriptions"
-    with TestClient(create_app(deps, Config())) as client:
+    with LocalClient(create_app(deps, Config())) as client:
         client.post(f"/photos/{env.photos['a.ARW']}/description")
         with env.sessions() as s:
             s.execute(
@@ -204,5 +208,5 @@ def test_redis_down_does_not_break_the_list(env: Env) -> None:
     def down() -> dict[str, int]:
         raise ConnectionError("redis down")
 
-    with TestClient(create_app(replace(env.deps, queue_lengths=down), Config())) as client:
+    with LocalClient(create_app(replace(env.deps, queue_lengths=down), Config())) as client:
         assert client.get(f"/jobs/{env.job}/descriptions").status_code == 200

@@ -40,10 +40,13 @@ def render_xmp(style: XmpStyle, decision: Decision) -> str:
 """
 
 
-def write_xmp(target: Path, content: str, overwrite: bool = False) -> WriteStatus:
+def write_xmp(
+    target: Path, content: str, overwrite: bool = False, create_dirs: bool = True
+) -> WriteStatus:
     """Create the sidecar. Without `overwrite`, an existing file (it may hold Lightroom edits)
-    is left untouched. `overwrite` is only for the tool's own output folder."""
-    target.parent.mkdir(parents=True, exist_ok=True)
+    is left untouched. `overwrite` and `create_dirs` are only for the tool's own output folder."""
+    if create_dirs:
+        target.parent.mkdir(parents=True, exist_ok=True)
     try:
         with target.open("w" if overwrite else "x", encoding="utf-8") as fh:
             fh.write(content)

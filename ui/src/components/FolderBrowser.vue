@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 
-import { listFolders } from '../api'
+import { listFolders, resolveFolder } from '../api'
 import type { FolderList } from '../types'
 
 const emit = defineEmits<{ analyse: [path: string] }>()
@@ -28,12 +28,43 @@ async function open(path: string) {
   }
 }
 
-onMounted(() => open(''))
+const pasted = ref('')
+const pasteError = ref<string | null>(null)
+async function openPasted() {
+  if (!pasted.value.trim()) return
+  pasteError.value = null
+  try {
+    const { path } = await resolveFolder(pasted.value)
+    pasted.value = ''
+    await open(path)
+  } catch (e) {
+    pasteError.value = e instanceof Error ? e.message.replace(/^\d+: /, '') : String(e)
+  }
+}
+
+onMounted(async () => {
+  await open('')
+  // A single top folder (the home folder in compose): no point stopping at it.
+  const only = list.value?.path === '' && list.value.folders.length === 1 ? list.value.folders[0] : null
+  if (only) await open(only.path)
+})
 </script>
 
 <template>
   <section class="browser" aria-labelledby="browser-title">
     <h2 id="browser-title">Wybierz folder z sesji</h2>
+    <form class="paste" @submit.prevent="openPasted">
+      <input
+        v-model="pasted"
+        type="text"
+        aria-label="Wklej ścieżkę folderu"
+        placeholder="Wklej ścieżkę z Findera (Option + prawy przycisk → Kopiuj jako ścieżkę)"
+        @keydown.enter.prevent="openPasted"
+      />
+      <button type="submit">Otwórz</button>
+    </form>
+    <p v-if="pasteError" class="error" role="alert">{{ pasteError }}</p>
+
     <nav class="crumbs" aria-label="Ścieżka">
       <button @click="open('')">Zdjęcia</button>
       <template v-for="c in crumbs" :key="c.path">
@@ -44,7 +75,7 @@ onMounted(() => open(''))
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <div v-if="list?.path" class="here">
+    <div v-if="list?.path && list.analysable !== false" class="here">
       <span>Ten folder</span>
       <button class="primary" :disabled="busy" @click="emit('analyse', list.path)">
         Analizuj ten folder
@@ -57,10 +88,12 @@ onMounted(() => open(''))
         <button class="open" @click="open(f.path)">{{ f.name }}</button>
         <span
           class="count num"
-          :title="f.complete ? undefined : 'Folder ma bardzo dużo plików: policzono tylko część'"
-          >{{ f.photos }}{{ f.complete ? '' : '+' }} zdj.</span
+          :title="f.complete ? undefined : 'Folder jest duży: policzono tylko część. Analiza obejmie wszystkie zdjęcia.'"
+          >{{ f.complete ? f.photos : f.photos ? `${f.photos}+` : '?' }} zdj.</span
         >
-        <button v-if="f.photos || !f.complete" class="analyse" @click="emit('analyse', f.path)">
+        <button
+          v-if="f.analysable !== false && (f.photos || !f.complete)"
+          class="analyse" @click="emit('analyse', f.path)">
           Analizuj
         </button>
       </li>
@@ -84,6 +117,21 @@ h2 {
 .loading {
   color: var(--muted);
   margin: 8px 0;
+}
+.paste {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.paste input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
 }
 .crumbs {
   display: flex;

@@ -66,11 +66,13 @@ class FolderOut(BaseModel):
     path: str  # relative to the photos root; usable as POST /jobs {"path": ...}
     photos: int  # what a job on this folder would analyse (recursive, RAW+JPG pair = 1)
     complete: bool = True  # False: counting stopped early, `photos` is a lower bound
+    analysable: bool = True  # False for a whole top folder such as the home folder
 
 
 class FolderList(BaseModel):
     path: str
     folders: list[FolderOut]
+    analysable: bool = True  # can this folder itself be analysed
 
 
 class OverrideChange(BaseModel):

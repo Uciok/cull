@@ -52,6 +52,9 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 export const listFolders = (path: string) =>
   request<FolderList>(`/folders?path=${encodeURIComponent(path)}`)
 
+export const resolveFolder = (hostPath: string) =>
+  request<{ path: string }>(`/folders/resolve?host_path=${encodeURIComponent(hostPath)}`)
+
 export const listJobs = () => request<Job[]>('/jobs')
 export const getJob = (id: string) => request<JobDetail>(`/jobs/${id}`)
 export const createJob = (path: string) => post<{ id: string }>('/jobs', { path })

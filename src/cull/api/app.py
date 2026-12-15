@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -12,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from cull.api.descriptions import install as install_descriptions
+from cull.api.hosts import install as install_host_check
 from cull.api.metrics import install as install_metrics
 from cull.api.schemas import (
     ExportFailure,
@@ -36,13 +38,16 @@ from cull.export import JobNotDone, export_job
 from cull.jobs import create_job, effective_label
 from cull.logs import get_logger
 from cull.models import Label
-from cull.paths import InvalidJobPath, JobFolderNotFound, resolve_job_path
-from cull.pipeline import count_photos
+from cull.paths import InvalidJobPath, JobFolderNotFound, from_host, resolve_job_path
+from cull.pipeline import count_photos, skipped_folder
 from cull.worker.actors import prepare_job
 
 MAX_PAGE = 500
 # Files looked at per folder when counting photos for the list (about 1.5 s through Docker).
 FOLDER_SCAN_LIMIT = 10_000
+# Time for counting all folders of one listing; the rest show an unknown count.
+FOLDER_LIST_BUDGET_S = 1.5
+FOLDER_BUDGET_S = 0.25  # one huge folder (~/Library) must not use up the rest's time
 
 log = get_logger("cull.api")
 
@@ -118,22 +123,55 @@ def _resolve_or_http(root: Path, rel: str) -> Path:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
     except JobFolderNotFound as e:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+    except (OSError, ValueError) as e:  # a name the file system refuses (too long, odd bytes)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "path is not a folder path") from e
 
 
-def list_folders(root: Path, rel: str) -> FolderList:
-    """Subfolders of `rel` (the root itself when empty), with recursive photo counts."""
+NO_ACCESS = "brak dostępu do tego folderu (macOS: Ustawienia → Prywatność → Docker)"
+
+
+def list_folders(root: Path, rel: str, top: frozenset[str] = frozenset()) -> FolderList:
+    """Subfolders of `rel` (the root itself when empty), with recursive photo counts.
+
+    `top` names whole top folders (the home folder): listed, but never analysed as one session.
+    """
     base = root.resolve()
     folder = base if rel == "" else _resolve_or_http(root, rel)
+    here = folder.relative_to(base).as_posix() if folder != base else ""
+    try:
+        entries = list(folder.iterdir())
+    except PermissionError as e:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ACCESS) from e
     subdirs = sorted(
-        (d for d in folder.iterdir() if d.is_dir() and not d.name.startswith(".")),
+        # Symlinked folders are skipped: a link may point outside, even at the whole disk.
+        (
+            d
+            for d in entries
+            if d.is_dir()
+            and not d.is_symlink()
+            and not skipped_folder(d.name)
+            and not (here in top and d.name == "Library")  # Finder hides ~/Library too
+        ),
         key=lambda d: d.name,
     )
+    deadline = time.monotonic() + FOLDER_LIST_BUDGET_S
     return FolderList(
-        path=folder.relative_to(base).as_posix() if folder != base else "",
+        path=here,
+        analysable=here != "" and here not in top,
         folders=[
-            FolderOut(name=d.name, path=d.relative_to(base).as_posix(), photos=n, complete=done)
+            FolderOut(
+                name=d.name,
+                path=d.relative_to(base).as_posix(),
+                photos=n,
+                complete=done,
+                analysable=d.relative_to(base).as_posix() not in top,
+            )
             for d in subdirs
-            for n, done in [count_photos(d, FOLDER_SCAN_LIMIT)]
+            for n, done in [
+                count_photos(
+                    d, FOLDER_SCAN_LIMIT, min(deadline, time.monotonic() + FOLDER_BUDGET_S)
+                )
+            ]
         ],
     )
 
@@ -141,16 +179,41 @@ def list_folders(root: Path, rel: str) -> FolderList:
 def create_app(deps: Deps, cfg: Config) -> FastAPI:
     app = FastAPI(title="cull", description="Local photo culling: jobs, photos, decisions.")
     install_metrics(app, deps)
+    install_host_check(app)
     install_descriptions(app, deps)
+
+    @app.get("/folders/resolve")
+    def resolve_folder(host_path: str) -> dict[str, str]:
+        """A folder path pasted from Finder, as a path for /folders and POST /jobs."""
+        roots = deps.settings.host_roots
+        if not roots:
+            raise HTTPException(status.HTTP_409_CONFLICT, "wklejanie ścieżki nie jest tu dostępne")
+        try:
+            rel = from_host(host_path, roots)
+            resolve_job_path(deps.settings.photos_root, rel)
+        except InvalidJobPath as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
+        except JobFolderNotFound as e:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "nie ma takiego folderu") from e
+        except PermissionError as e:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ACCESS) from e
+        except (OSError, ValueError) as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "to nie wygląda na ścieżkę") from e
+        return {"path": rel}
 
     @app.get("/folders")
     def get_folders(path: str = "") -> FolderList:
-        return list_folders(deps.settings.photos_root, path)
+        return list_folders(deps.settings.photos_root, path, frozenset(deps.settings.host_roots))
 
     @app.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
     def post_job(body: JobCreate) -> JobCreated:
         root = deps.settings.photos_root
         folder = _resolve_or_http(root, body.path)
+        if folder.relative_to(root.resolve()).as_posix() in deps.settings.host_roots:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "wybierz folder z sesją, nie cały folder domowy",
+            )
         with deps.sessions() as s:
             job_id = create_job(s, folder.relative_to(root.resolve()).as_posix(), cfg)
         prepare_job.send(str(job_id))

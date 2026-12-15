@@ -22,6 +22,9 @@ def _job(
 ) -> tuple[UUID, dict[str, UUID]]:  # fmt: skip
     (root / folder).mkdir(parents=True, exist_ok=True)
     files = [root / folder / n for n in names]
+    for f in files:  # the photos exist next to where their sidecars go
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.touch()
     with sessions() as s:
         job_id = create_job(s, folder, Config())
         ids = register_photos(s, job_id, root / folder, files, {})
@@ -159,3 +162,29 @@ def test_failed_export_does_not_stamp(sessions: sessionmaker[Session], tmp_path:
     with sessions() as s, pytest.raises(JobNotDone):
         export_job(s, job_id, tmp_path)
     assert _reviewed_at(sessions, job_id) is None
+
+
+def test_export_never_creates_folders(sessions: sessionmaker[Session], tmp_path: Path) -> None:
+    """The folder was renamed in Finder after the analysis: nothing may appear in its place."""
+    job_id, _ = _job(sessions, tmp_path, ["a.jpg", "sub/b.jpg"])
+    (tmp_path / FOLDER).rename(tmp_path / "Renamed")
+    with sessions() as s:
+        result = export_job(s, job_id, tmp_path)
+    assert result.written == [] and [p for p, _ in result.failed] == ["a.jpg", "sub/b.jpg"]
+    assert "no longer exists" in result.failed[0][1]
+    assert not (tmp_path / FOLDER).exists()
+
+
+def test_export_never_follows_a_folder_swapped_for_a_link(
+    sessions: sessionmaker[Session], tmp_path: Path
+) -> None:
+    job_id, _ = _job(sessions, tmp_path, ["sub/b.jpg"])
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (tmp_path / FOLDER / "sub" / "b.jpg").unlink()
+    (tmp_path / FOLDER / "sub").rmdir()
+    (tmp_path / FOLDER / "sub").symlink_to(elsewhere)
+    with sessions() as s:
+        result = export_job(s, job_id, tmp_path)
+    assert result.written == [] and [p for p, _ in result.failed] == ["sub/b.jpg"]
+    assert list(elsewhere.iterdir()) == []

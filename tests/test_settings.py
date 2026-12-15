@@ -62,3 +62,17 @@ def test_vision_is_off_unless_a_model_is_set() -> None:
     assert off.vision_url == "http://host.docker.internal:11434"
     on = load_settings({"CULL_DATABASE_URL": "db", "CULL_VISION_MODEL": "eye:4b"})
     assert on.vision_model == "eye:4b"
+
+
+def test_host_roots_parsed() -> None:
+    s = load_settings(
+        {"CULL_DATABASE_URL": "db", "CULL_HOST_ROOTS": "Mac=/Users/me; Dyski=/Volumes"}
+    )
+    assert s.host_roots == {"Mac": Path("/Users/me"), "Dyski": Path("/Volumes")}
+    assert load_settings({"CULL_DATABASE_URL": "db"}).host_roots == {}
+
+
+@pytest.mark.parametrize("value", ["Mac", "Mac=relative/path", "Mac=/a;Mac=/b", "=/a", "a/b=/x"])
+def test_bad_host_roots_fail(value: str) -> None:
+    with pytest.raises(ValueError, match="CULL_HOST_ROOTS"):
+        load_settings({"CULL_DATABASE_URL": "db", "CULL_HOST_ROOTS": value})

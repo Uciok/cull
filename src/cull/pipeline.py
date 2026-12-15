@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -20,19 +21,31 @@ from cull.series import Shot, best, group, phash
 MIN_ROI = 16  # px; smaller faces are too tiny to judge sharpness on, use the tile grid instead
 
 
+# macOS packages look like folders but belong to an app (the Photos library holds thousands of
+# its own JPEG derivatives); Lightroom's preview caches likewise.
+PACKAGE_SUFFIXES = (".photoslibrary", ".photolibrary", ".lrdata", ".lrlibrary", ".app", ".bundle")
+
+
+def skipped_folder(name: str) -> bool:
+    """Hidden folders and app packages are never walked, listed or analysed."""
+    return name.startswith(".") or name.lower().endswith(PACKAGE_SUFFIXES)
+
+
 def discover(root: Path, exclude: Path | None) -> list[Path]:
-    """All supported photos under root (case-insensitive), skipping hidden files and `exclude`."""
+    """All supported photos under root (case-insensitive), skipping hidden files, packages and
+    `exclude`. Symlinked folders are not followed."""
     exts = RAW_EXT | JPG_EXT
     excluded = exclude.resolve() if exclude else None
     found = []
-    for p in root.rglob("*"):
-        rel = p.relative_to(root)
-        if any(part.startswith(".") for part in rel.parts):
-            continue
-        if excluded and p.resolve().is_relative_to(excluded):
-            continue
-        if p.is_file() and p.suffix.lower() in exts:
-            found.append(p)
+    for folder, dirs, files in os.walk(root):
+        here = Path(folder)
+        dirs[:] = [
+            d for d in dirs
+            if not skipped_folder(d) and not (excluded and (here / d).resolve() == excluded)
+        ]  # fmt: skip
+        found += [
+            here / f for f in files if not f.startswith(".") and Path(f).suffix.lower() in exts
+        ]
     # RAW+JPG pairs: the RAW is the photo, the JPG is a duplicate of the same frame.
     raw_stems = {p.with_suffix("") for p in found if p.suffix.lower() in RAW_EXT}
     return sorted(
@@ -40,16 +53,19 @@ def discover(root: Path, exclude: Path | None) -> list[Path]:
     )
 
 
-def count_photos(root: Path, limit: int) -> tuple[int, bool]:
+def count_photos(root: Path, limit: int, deadline: float | None = None) -> tuple[int, bool]:
     """How many photos `discover` would find, looking at no more than `limit` files.
 
     For the folder list: a folder of code with 180k files must not hold it up. Returns
     (count, complete); an incomplete count is a lower bound. Hidden folders are never entered.
+    `deadline` (time.monotonic) also stops it: a listing must stay quick.
     """
     exts = RAW_EXT | JPG_EXT
     seen = count = 0
     for _folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        if deadline is not None and time.monotonic() > deadline:
+            return count, False
+        dirs[:] = sorted(d for d in dirs if not skipped_folder(d))
         names = [f for f in files if not f.startswith(".")]
         seen += len(names)
         photos = [Path(f) for f in names if Path(f).suffix.lower() in exts]
