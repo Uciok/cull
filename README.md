@@ -68,12 +68,13 @@ make up          # first run: creates .env from .env.example and downloads the f
 make ps          # status;  make logs  to follow;  make down  to stop
 ```
 
-Set `PHOTOS_DIR` in `.env` to your photo folder. It is mounted **read-only**; jobs take paths
-relative to it. Only the API is published, on `127.0.0.1:8000`.
+cull sees your home folder as `Mac` and connected disks as `Dyski`, both **read-only**. Only the
+`.xmp` export writes, and it never overwrites a file. Jobs take paths under these, e.g.
+`Mac/Pictures/2026-05-01-event`. Only the API is published, on `127.0.0.1:8000`.
 
 ```bash
 curl -X POST 127.0.0.1:8000/jobs -H 'content-type: application/json' \
-     -d '{"path": "2026-05-01-event"}'                       # -> {"id": "..."}
+     -d '{"path": "Mac/Pictures/2026-05-01-event"}'          # -> {"id": "..."}
 curl 127.0.0.1:8000/jobs/<id>                               # status, done/total, counts
 curl '127.0.0.1:8000/photos?job_id=<id>&label=reject'       # decisions with reasons
 curl -X PATCH 127.0.0.1:8000/photos/<photo-id> \
@@ -88,8 +89,10 @@ at `/photos/<id>/thumbnail` and `/preview`.
 
 `make up` also starts the review UI at <http://127.0.0.1:8080>. The intended order for an event:
 
-1. Copy the SD card into a folder under `PHOTOS_DIR`.
+1. Copy the SD card into a folder anywhere in your home folder or on an external disk.
 2. In the UI pick the folder and press **Analizuj**; the review opens when the analysis is done.
+   Quicker: in Finder, Option + right-click the folder → **Copy as Pathname**, then paste it into
+   the field above the folder list and press Enter.
 3. Go through the photos on the keyboard. A burst of near-identical frames is one item.
 4. Press **Eksportuj do Lightrooma**: a `.xmp` is created next to each photo.
 5. Import the folder into Lightroom Classic. Keepers arrive with a red label, maybes yellow.

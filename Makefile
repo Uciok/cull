@@ -43,7 +43,7 @@ COMPOSE := docker compose --project-directory . -f deploy/compose/compose.yaml
 
 .env:
 	cp .env.example .env
-	@echo "created .env - set PHOTOS_DIR to your photo folder"
+	@echo "created .env from .env.example"
 
 up: models .env
 	$(COMPOSE) up -d --build --wait
