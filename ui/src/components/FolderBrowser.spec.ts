@@ -77,4 +77,26 @@ describe('FolderBrowser', () => {
     await flushPromises()
     expect(listFolders).toHaveBeenLastCalledWith('Mac')
   })
+
+  it('never offers to analyse the whole home folder', async () => {
+    const { default: FolderBrowser } = await import('./FolderBrowser.vue')
+    const w = mount(FolderBrowser)
+    answer({
+      path: 'Mac',
+      analysable: false,
+      folders: [{ name: 'Desktop', path: 'Mac/Desktop', photos: 3, complete: true, analysable: true }],
+    })
+    await flushPromises()
+    expect(w.text()).not.toContain('Analizuj ten folder')
+    expect(w.findAll('li')[0]!.text()).toContain('Analizuj')
+
+    await w.findAll('button').find((b) => b.text() === 'Zdjęcia')!.trigger('click')
+    answer({
+      path: '',
+      analysable: false,
+      folders: [{ name: 'Mac', path: 'Mac', photos: 0, complete: false, analysable: false }],
+    })
+    await flushPromises()
+    expect(w.findAll('li')[0]!.text()).not.toContain('Analizuj')
+  })
 })

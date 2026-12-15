@@ -75,7 +75,7 @@ onMounted(async () => {
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <div v-if="list?.path" class="here">
+    <div v-if="list?.path && list.analysable !== false" class="here">
       <span>Ten folder</span>
       <button class="primary" :disabled="busy" @click="emit('analyse', list.path)">
         Analizuj ten folder
@@ -91,7 +91,9 @@ onMounted(async () => {
           :title="f.complete ? undefined : 'Folder jest duży: policzono tylko część. Analiza obejmie wszystkie zdjęcia.'"
           >{{ f.complete ? f.photos : f.photos ? `${f.photos}+` : '?' }} zdj.</span
         >
-        <button v-if="f.photos || !f.complete" class="analyse" @click="emit('analyse', f.path)">
+        <button
+          v-if="f.analysable !== false && (f.photos || !f.complete)"
+          class="analyse" @click="emit('analyse', f.path)">
           Analizuj
         </button>
       </li>

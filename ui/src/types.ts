@@ -49,11 +49,13 @@ export interface Folder {
   path: string
   photos: number
   complete: boolean // false: counting stopped early, `photos` is a lower bound
+  analysable?: boolean // false for a whole top folder (the home folder)
 }
 
 export interface FolderList {
   path: string
   folders: Folder[]
+  analysable?: boolean
 }
 
 export interface OverrideChange {

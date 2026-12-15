@@ -6,6 +6,8 @@ import posixpath
 import unicodedata
 from pathlib import Path, PurePosixPath
 
+MAX_PATH = 4096
+
 
 class InvalidJobPath(ValueError):
     pass
@@ -17,6 +19,8 @@ class JobFolderNotFound(LookupError):
 
 def resolve_job_path(root: Path, rel: str) -> Path:
     """Resolve `rel` (relative to root) to an existing folder strictly inside root."""
+    if "\x00" in rel or len(rel) > MAX_PATH:
+        raise InvalidJobPath("path is not a folder path")
     if not rel.strip() or PurePosixPath(rel).is_absolute():
         raise InvalidJobPath(f"path must be a folder relative to the photos root: {rel!r}")
     base = root.resolve()
@@ -43,6 +47,8 @@ def from_host(pasted: str, roots: dict[str, Path]) -> str:
     Pure: existence is checked later by resolve_job_path, which also stops symlink escapes.
     """
     text = pasted.strip().strip("'\"").strip()
+    if "\x00" in text or len(text) > MAX_PATH:
+        raise InvalidJobPath("to nie wygląda na ścieżkę folderu")
     home = roots.get("Mac")
     if text.startswith("~/") or text == "~":
         if home is None:

@@ -5,6 +5,7 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from uuid import UUID
 
@@ -25,6 +26,9 @@ from cull.models import Metrics
 from cull.settings import load_settings
 from cull.storage import MemoryStorage
 
+# The api only answers local host names (DNS rebinding); TestClient says "testserver".
+LocalClient = partial(TestClient, base_url="http://127.0.0.1")
+
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
 
 
@@ -36,7 +40,7 @@ def _deps(sessions: object, root: Path, queues: Callable[[], dict[str, int]]) ->
 @pytest.fixture
 def client(sessions: sessionmaker[Session], tmp_path: Path) -> Iterator[TestClient]:
     deps = _deps(sessions, tmp_path, lambda: {"default": 4, "default.DQ": 1})
-    with TestClient(create_app(deps, Config())) as c:
+    with LocalClient(create_app(deps, Config())) as c:
         yield c
 
 
@@ -128,7 +132,7 @@ def test_redis_down_keeps_scrape_alive(sessions: sessionmaker[Session], tmp_path
     def down() -> dict[str, int]:
         raise ConnectionError("redis down")
 
-    with TestClient(create_app(_deps(sessions, tmp_path, down), Config())) as c:
+    with LocalClient(create_app(_deps(sessions, tmp_path, down), Config())) as c:
         r = c.get("/metrics")
     assert r.status_code == 200
     assert _value(r.text, "cull_metrics_source_up", source="redis") == 0
@@ -139,7 +143,7 @@ def test_postgres_down_keeps_scrape_alive(tmp_path: Path) -> None:
     def broken() -> Session:
         raise OperationalError("SELECT 1", {}, Exception("db down"))
 
-    with TestClient(create_app(_deps(broken, tmp_path, lambda: {}), Config())) as c:
+    with LocalClient(create_app(_deps(broken, tmp_path, lambda: {}), Config())) as c:
         r = c.get("/metrics")
     assert r.status_code == 200
     assert _value(r.text, "cull_metrics_source_up", source="postgres") == 0
@@ -179,7 +183,7 @@ def test_unhandled_errors_are_counted_as_500(
     def boom(item: str) -> None:
         raise RuntimeError("kaboom")
 
-    with TestClient(app, raise_server_exceptions=False) as c:
+    with LocalClient(app, raise_server_exceptions=False) as c:
         assert c.get("/boom/1").status_code == 500
         text = c.get("/metrics").text
     assert (

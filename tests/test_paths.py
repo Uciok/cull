@@ -54,6 +54,7 @@ def test_photo_key_is_unicode_normalized() -> None:
     assert photo_key(nfd, "a.ARW") == unicodedata.normalize("NFC", photo_key(nfd, "a.ARW"))
 
 
+# Two roots on purpose: compose has one (Mac), but the conversion must work for several.
 ROOTS = {"Mac": Path("/Users/me"), "Dyski": Path("/Volumes")}
 
 
@@ -76,7 +77,18 @@ def test_from_host(pasted: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "pasted", ["/etc", "/Users/meme/x", "/Users/me/../other", "Desktop/Sesja", "", "  ", "~other/x"]
+    "pasted",
+    [
+        "/etc",
+        "/Users/meme/x",
+        "/Users/me/../other",
+        "Desktop/Sesja",
+        "",
+        "  ",
+        "~other/x",
+        "/Users/me/a\x00b",
+        "/Users/me/" + "x" * 5000,
+    ],  # fmt: skip
 )
 def test_from_host_refuses_paths_outside(pasted: str) -> None:
     with pytest.raises(InvalidJobPath):
