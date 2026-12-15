@@ -19,8 +19,7 @@ one-time relocation prefixes stored paths.
 ## Review Focus
 1. Pasted paths with quotes, a trailing slash, `~`, NFD Polish letters, `..` or a symlink: open
    the right folder or give a clear error, never escape (Task 2).
-2. The relocation run twice: it must not double the prefix (Task 3).
-3. A disk unplugged while listed or analysed: a clear error, not a crash (Task 1, plus a live
+2. A disk unplugged while listed or analysed: a clear error, not a crash (Task 1, plus a live
    check).
 
 ---
@@ -51,13 +50,8 @@ one-time relocation prefixes stored paths.
 - UI: a "Wklej ścieżkę" field above the list. Enter resolves the path and opens the folder. The
   error is shown under the field, and digit keys are not captured. Covered by a test.
 
-### Task 3: Relocate stored paths
-- `python -m cull.relocate --prefix Mac/Desktop [--dry-run]` updates `jobs.path`,
-  `photos.photo_path`, `overrides.photo_path` and `descriptions.photo_path` in one transaction.
-  Rows already under the prefix are skipped. It prints the counts.
-- `make relocate PREFIX=…` runs it in the api container.
-- Tests (Postgres): everything is prefixed, a second run changes nothing, and dry-run writes
-  nothing.
+### Task 3: (dropped)
+The user wiped all test data, so there are no stored paths to relocate.
 
 ### Task 4: Compose, docs, live check
 - Compose: mount `${HOME}:/photos/Mac:ro`, `/Volumes:/photos/Dyski:ro` and the writable twins on

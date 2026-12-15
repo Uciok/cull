@@ -33,7 +33,6 @@ into cull first. Approved instead:
   - A folder that does not exist gets "nie ma takiego folderu".
   - Quotes and a trailing slash, as Finder copies them, are accepted.
   - Pasting opens the folder in the list, ready to analyse.
-- **Existing data:** jobs, photos, decisions and descriptions store paths relative to the old
-  root (the Desktop). A one-time command adds the prefix `Mac/Desktop` to every stored path. It is
-  run after a database backup.
+- **Existing data:** none. The user wiped all test data on 2026-12-15 to start clean. The only
+  sample left is the analysed demo set (generated images, no people).
 - **Disks plugged in later** must be visible without restarting. This is checked live.
