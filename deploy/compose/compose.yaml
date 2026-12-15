@@ -1,6 +1,7 @@
 # Local stack: `make up` (run from the repo root; paths below are relative to it).
 # Only the api is published, and only on 127.0.0.1. Photos are mounted read-only:
-# your home folder as /photos/Mac and connected disks (/Volumes) as /photos/Dyski.
+# your home folder as /photos/Mac. External disks are not mounted: Docker Desktop's VM then
+# keeps them busy and a card can no longer be ejected (copy the card to the Mac first).
 name: cull
 
 x-app: &app
@@ -15,7 +16,7 @@ x-app: &app
     CULL_S3_BUCKET: cull
     CULL_STUCK_AFTER_MINUTES: ${CULL_STUCK_AFTER_MINUTES:-10}
     # Turns a path pasted from Finder into a path under /photos (README, "Choosing a folder").
-    CULL_HOST_ROOTS: "Mac=${HOME};Dyski=/Volumes"
+    CULL_HOST_ROOTS: "Mac=${HOME}"
     # Photo descriptions (M7): empty model = off. Ollama runs natively on the Mac.
     CULL_VISION_MODEL: ${CULL_VISION_MODEL:-}
     CULL_VISION_URL: ${CULL_VISION_URL:-http://host.docker.internal:11434}
@@ -74,10 +75,8 @@ services:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - ${HOME}:/photos/Mac:ro
-      - /Volumes:/photos/Dyski:ro
       # The same folders, writable, used only by the export to create new .xmp files (ADR 0008).
       - ${HOME}:/export/Mac
-      - /Volumes:/export/Dyski
       - ${CULL_CONFIG_FILE:-./config.example.toml}:/config/config.toml:ro
     depends_on: &deps
       migrate:
@@ -104,7 +103,6 @@ services:
       dramatiq_prom_port: "9191"  # Dramatiq + cull worker metrics, scraped by Prometheus
     volumes:
       - ${HOME}:/photos/Mac:ro
-      - /Volumes:/photos/Dyski:ro
       - ./models:/models:ro
     depends_on: *deps
 

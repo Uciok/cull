@@ -36,3 +36,9 @@ into cull first. Approved instead:
 - **Existing data:** none. The user wiped all test data on 2026-12-15 to start clean. The only
   sample left is the analysed demo set (generated images, no people).
 - **Disks plugged in later** must be visible without restarting. This is checked live.
+
+## Changed after the live check (user decision: "tylko Mac")
+External disks are not mounted. After cull had read photos from a disk image under `/Volumes`,
+the disk could not be ejected: Docker Desktop's VM kept it busy even after `make down`. Ejecting a
+card by force risks its data, so only the home folder (`Mac`) is mounted; cards are copied to the
+Mac first, as the UI already says.

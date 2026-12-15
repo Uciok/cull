@@ -129,7 +129,7 @@ def list_folders(root: Path, rel: str) -> FolderList:
     base = root.resolve()
     folder = base if rel == "" else _resolve_or_http(root, rel)
     subdirs = sorted(
-        # Symlinked folders are skipped: /Volumes/Macintosh HD points at the whole disk.
+        # Symlinked folders are skipped: a link may point outside, even at the whole disk.
         (
             d
             for d in folder.iterdir()

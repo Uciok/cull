@@ -30,7 +30,7 @@ def _host_roots(value: str) -> dict[str, Path]:
         name, sep, path = (x.strip() for x in item.partition("="))
         if not sep or not name or "/" in name or not path.startswith("/") or name in roots:
             raise ValueError(
-                f"CULL_HOST_ROOTS must look like Mac=/Users/me;Dyski=/Volumes: {item!r}"
+                f"CULL_HOST_ROOTS must look like Mac=/Users/me;Other=/abs/path: {item!r}"
             )
         roots[name] = Path(path)
     return roots
@@ -53,7 +53,7 @@ class Settings:
     # Photo descriptions (M7): off unless a model is set. The address must be this machine.
     vision_url: str = "http://host.docker.internal:11434"
     vision_model: str | None = None
-    # Host folders behind the named top folders of photos_root (compose: Mac=$HOME;Dyski=/Volumes),
+    # Host folders behind the named top folders of photos_root (compose: Mac=$HOME),
     # to turn a path pasted from Finder into a job path. Empty: pasting is off (k3s demo).
     host_roots: dict[str, Path] = field(default_factory=dict)
 

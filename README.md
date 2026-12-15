@@ -68,8 +68,9 @@ make up          # first run: creates .env from .env.example and downloads the f
 make ps          # status;  make logs  to follow;  make down  to stop
 ```
 
-cull sees your home folder as `Mac` and connected disks as `Dyski`, both **read-only**. Only the
-`.xmp` export writes, and it never overwrites a file. Jobs take paths under these, e.g.
+cull sees your home folder as `Mac`, **read-only**. Only the `.xmp` export writes, and it never
+overwrites a file. External disks are not mounted on purpose: Docker Desktop would keep them busy
+and a card could no longer be ejected, so copy the card to the Mac first. Jobs take paths under these, e.g.
 `Mac/Pictures/2026-05-01-event`. Only the API is published, on `127.0.0.1:8000`.
 
 ```bash
@@ -89,7 +90,7 @@ at `/photos/<id>/thumbnail` and `/preview`.
 
 `make up` also starts the review UI at <http://127.0.0.1:8080>. The intended order for an event:
 
-1. Copy the SD card into a folder anywhere in your home folder or on an external disk.
+1. Copy the SD card into a folder anywhere in your home folder.
 2. In the UI pick the folder and press **Analizuj**; the review opens when the analysis is done.
    Quicker: in Finder, Option + right-click the folder → **Copy as Pathname**, then paste it into
    the field above the folder list and press Enter.
