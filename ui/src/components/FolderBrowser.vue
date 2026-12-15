@@ -51,13 +51,20 @@ onMounted(() => open(''))
       </button>
     </div>
 
+    <p v-if="busy" class="loading" role="status">Wczytuję foldery…</p>
     <ul class="folders" :aria-busy="busy">
       <li v-for="f in current" :key="f.path">
         <button class="open" @click="open(f.path)">{{ f.name }}</button>
-        <span class="count num">{{ f.photos }} zdj.</span>
-        <button v-if="f.photos" class="analyse" @click="emit('analyse', f.path)">Analizuj</button>
+        <span
+          class="count num"
+          :title="f.complete ? undefined : 'Folder ma bardzo dużo plików: policzono tylko część'"
+          >{{ f.photos }}{{ f.complete ? '' : '+' }} zdj.</span
+        >
+        <button v-if="f.photos || !f.complete" class="analyse" @click="emit('analyse', f.path)">
+          Analizuj
+        </button>
       </li>
-      <li v-if="list && !current.length" class="none">Brak podfolderów.</li>
+      <li v-if="list && !busy && !current.length" class="none">Brak podfolderów.</li>
     </ul>
   </section>
 </template>
@@ -73,6 +80,10 @@ h2 {
   margin: 0 0 12px;
   font-size: var(--step-1);
   font-weight: 600;
+}
+.loading {
+  color: var(--muted);
+  margin: 8px 0;
 }
 .crumbs {
   display: flex;

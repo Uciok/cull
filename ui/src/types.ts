@@ -48,6 +48,7 @@ export interface Folder {
   name: string
   path: string
   photos: number
+  complete: boolean // false: counting stopped early, `photos` is a lower bound
 }
 
 export interface FolderList {
