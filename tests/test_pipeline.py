@@ -125,3 +125,37 @@ def test_finalize_skips_errored_results() -> None:
     finalize([errored], Config())
     assert errored.decision == Decision(Label.MAYBE, ("error: boom",))
     assert errored.series_id is None
+
+
+def _empty(p: Path) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b"")
+
+
+def test_count_photos_matches_discover(tmp_path: Path) -> None:
+    from cull.pipeline import count_photos
+
+    for name in ("a.ARW", "a.JPG", "b.jpg", "sub/c.arw", "sub/c.jpg", "sub/d.JPEG", "x.txt",
+                 ".hidden/e.jpg", "sub/.f.jpg", "node/g.png"):  # fmt: skip
+        _empty(tmp_path / name)
+    assert count_photos(tmp_path, limit=1000) == (len(discover(tmp_path, exclude=None)), True)
+    assert count_photos(tmp_path, limit=1000) == (4, True)
+
+
+def test_count_photos_stops_at_the_limit(tmp_path: Path) -> None:
+    from cull.pipeline import count_photos
+
+    for i in range(30):
+        _empty(tmp_path / f"d{i // 10}" / f"{i:02}.jpg")  # 3 folders of 10
+    count, complete = count_photos(tmp_path, limit=10)
+    assert complete is False and 0 < count < 30  # stopped before the last folder
+    assert count_photos(tmp_path / "missing", limit=10) == (0, True)
+
+
+def test_count_photos_never_enters_hidden_folders(tmp_path: Path) -> None:
+    from cull.pipeline import count_photos
+
+    for i in range(50):
+        _empty(tmp_path / ".venv" / f"{i}.py")
+    _empty(tmp_path / "a.jpg")
+    assert count_photos(tmp_path, limit=10) == (1, True)

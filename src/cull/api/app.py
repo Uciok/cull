@@ -37,10 +37,12 @@ from cull.jobs import create_job, effective_label
 from cull.logs import get_logger
 from cull.models import Label
 from cull.paths import InvalidJobPath, JobFolderNotFound, resolve_job_path
-from cull.pipeline import discover
+from cull.pipeline import count_photos
 from cull.worker.actors import prepare_job
 
 MAX_PAGE = 500
+# Files looked at per folder when counting photos for the list (about 1.5 s through Docker).
+FOLDER_SCAN_LIMIT = 10_000
 
 log = get_logger("cull.api")
 
@@ -129,12 +131,9 @@ def list_folders(root: Path, rel: str) -> FolderList:
     return FolderList(
         path=folder.relative_to(base).as_posix() if folder != base else "",
         folders=[
-            FolderOut(
-                name=d.name,
-                path=d.relative_to(base).as_posix(),
-                photos=len(discover(d, exclude=None)),
-            )
+            FolderOut(name=d.name, path=d.relative_to(base).as_posix(), photos=n, complete=done)
             for d in subdirs
+            for n, done in [count_photos(d, FOLDER_SCAN_LIMIT)]
         ],
     )
 

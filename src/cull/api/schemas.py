@@ -65,6 +65,7 @@ class FolderOut(BaseModel):
     name: str
     path: str  # relative to the photos root; usable as POST /jobs {"path": ...}
     photos: int  # what a job on this folder would analyse (recursive, RAW+JPG pair = 1)
+    complete: bool = True  # False: counting stopped early, `photos` is a lower bound
 
 
 class FolderList(BaseModel):
