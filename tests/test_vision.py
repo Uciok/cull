@@ -247,3 +247,19 @@ def test_followup_naming_another_car_is_refused() -> None:
     )
     with pytest.raises(VisionBadAnswer):
         _client(fake).describe(JPEG)
+
+
+@pytest.mark.parametrize(
+    ("caption", "expected"),
+    [
+        ("Porsche o zmierzchu. Światło rysuje linię nadwozia!", "Porsche o zmierzchu."),
+        ("Czy to nie piękne? Klasyka w deszczu.", "Czy to nie piękne?"),
+        ("Rampa w Poznaniu, np. dla aut z lat 80., tuż przed startem", None),
+        ("Auto z ok. 1965 r. w słońcu. Drugie zdanie.", "Auto z ok. 1965 r. w słońcu."),
+        ("Jedno zdanie bez kropki", None),
+    ],
+)  # fmt: skip
+def test_caption_is_one_sentence(caption: str, expected: str | None) -> None:
+    fake = FakeOllama(_answer(caption=caption))
+    assert _client(fake).describe(JPEG).caption == (expected or caption)
+    assert "jedno zdanie" in fake.chats[0]["messages"][-1]["content"]
