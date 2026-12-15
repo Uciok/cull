@@ -6,8 +6,7 @@
 its path.
 
 **Architecture:** Two named read-only mounts under `/photos` (plus writable twins under
-`/export`). A host-root map in settings turns a pasted Mac path into a path under `/photos`. A
-one-time relocation prefixes stored paths.
+`/export`). A host-root map in settings turns a pasted Mac path into a path under `/photos`.
 
 **Spec:** `docs/superpowers/specs/2026-12-15-any-folder-design.md`
 
@@ -57,10 +56,8 @@ The user wiped all test data, so there are no stored paths to relocate.
 - Compose: mount `${HOME}:/photos/Mac:ro`, `/Volumes:/photos/Dyski:ro` and the writable twins on
   the api. Set `CULL_HOST_ROOTS` in the shared env. Drop `PHOTOS_DIR` from compose and from
   `.env.example`. Update the README.
-- **Live**, with the user's approval of the database backup and relocation:
-  1. `pg_dump` to `out/`;
-  2. `make relocate PREFIX=Mac/Desktop`;
-  3. `make up`;
-  4. paste a Desktop path and analyse it on a copy;
-  5. old analyses still open and export to the right place;
-  6. a USB stick or disk image plugged in after start shows under "Dyski" (use a `.dmg`).
+- **Live**, on the clean database:
+  1. `make up`;
+  2. paste a Desktop path and analyse it on a copy;
+  3. analyse the demo set as the one sample;
+  4. a USB stick or disk image plugged in after start shows under "Dyski" (use a `.dmg`).
