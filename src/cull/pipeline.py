@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -37,6 +38,26 @@ def discover(root: Path, exclude: Path | None) -> list[Path]:
     return sorted(
         p for p in found if p.suffix.lower() in RAW_EXT or p.with_suffix("") not in raw_stems
     )
+
+
+def count_photos(root: Path, limit: int) -> tuple[int, bool]:
+    """How many photos `discover` would find, looking at no more than `limit` files.
+
+    For the folder list: a folder of code with 180k files must not hold it up. Returns
+    (count, complete); an incomplete count is a lower bound. Hidden folders are never entered.
+    """
+    exts = RAW_EXT | JPG_EXT
+    seen = count = 0
+    for _folder, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        names = [f for f in files if not f.startswith(".")]
+        seen += len(names)
+        photos = [Path(f) for f in names if Path(f).suffix.lower() in exts]
+        raw_stems = {p.stem for p in photos if p.suffix.lower() in RAW_EXT}
+        count += sum(1 for p in photos if p.suffix.lower() in RAW_EXT or p.stem not in raw_stems)
+        if seen > limit:
+            return count, False
+    return count, True
 
 
 def _face_roi(faces: list[Face], scale: float) -> tuple[int, int, int, int] | None:

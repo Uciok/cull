@@ -177,8 +177,8 @@ def test_folders_lists_subfolders_with_recursive_counts(env: Env) -> None:
     assert r == {
         "path": "",
         "folders": [
-            {"name": "A", "path": "A", "photos": 2},
-            {"name": "B", "path": "B", "photos": 0},
+            {"name": "A", "path": "A", "photos": 2, "complete": True},
+            {"name": "B", "path": "B", "photos": 0, "complete": True},
         ],
     }
 
@@ -186,9 +186,27 @@ def test_folders_lists_subfolders_with_recursive_counts(env: Env) -> None:
 def test_folders_nested_and_validation(env: Env) -> None:
     _touch(env.root / "A" / "sub" / "y.jpg")
     r = env.client.get("/folders", params={"path": "A"}).json()
-    assert r == {"path": "A", "folders": [{"name": "sub", "path": "A/sub", "photos": 1}]}
+    assert r == {
+        "path": "A",
+        "folders": [{"name": "sub", "path": "A/sub", "photos": 1, "complete": True}],
+    }
     assert env.client.get("/folders", params={"path": "../x"}).status_code == 400
     assert env.client.get("/folders", params={"path": "nope"}).status_code == 404
+
+
+def test_folder_count_stops_at_the_limit(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A code folder with 180k files must not hold up the list (FOLDER_SCAN_LIMIT)."""
+    from cull.api import app as api_app
+
+    monkeypatch.setattr(api_app, "FOLDER_SCAN_LIMIT", 5)
+    for i in range(3):
+        _touch(env.root / "Shoot" / f"{i}.jpg")
+    for i in range(20):
+        _touch(env.root / "Code" / "deps" / f"{i:02}.js")
+    _touch(env.root / "Code" / "zz" / "logo.jpg")
+    folders = {f["name"]: f for f in env.client.get("/folders").json()["folders"]}
+    assert folders["Shoot"] == {"name": "Shoot", "path": "Shoot", "photos": 3, "complete": True}
+    assert folders["Code"]["complete"] is False
 
 
 def test_photos_order_captured(env: Env) -> None:
