@@ -7,7 +7,11 @@ let answer: (list: FolderList) => void = () => {}
 const listFolders = vi.fn<(path: string) => Promise<FolderList>>(
   () => new Promise((resolve) => (answer = resolve)),
 )
-vi.mock('../api', () => ({ listFolders: (path: string) => listFolders(path) }))
+const resolveFolder = vi.fn<(p: string) => Promise<{ path: string }>>()
+vi.mock('../api', () => ({
+  listFolders: (path: string) => listFolders(path),
+  resolveFolder: (p: string) => resolveFolder(p),
+}))
 
 const root: FolderList = {
   path: '',
@@ -43,5 +47,25 @@ describe('FolderBrowser', () => {
     expect(rows[0]).toContain('12 zdj.')
     expect(rows[1]).toContain('21+ zdj.')
     expect(rows.map((r) => r.includes('Analizuj'))).toEqual([true, true, false, true])
+  })
+
+  it('opens a pasted Finder path, and says why when it cannot', async () => {
+    const { default: FolderBrowser } = await import('./FolderBrowser.vue')
+    const w = mount(FolderBrowser)
+    answer(root)
+    await flushPromises()
+    resolveFolder.mockResolvedValueOnce({ path: 'Mac/Desktop/Sesja' })
+    const field = w.find('input[type="text"]')
+    await field.setValue("'/Users/me/Desktop/Sesja'")
+    await field.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(resolveFolder).toHaveBeenCalledWith("'/Users/me/Desktop/Sesja'")
+    expect(listFolders).toHaveBeenLastCalledWith('Mac/Desktop/Sesja')
+
+    resolveFolder.mockRejectedValueOnce(new Error('404: nie ma takiego folderu'))
+    await field.setValue('/Users/me/Nope')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(w.text()).toContain('nie ma takiego folderu')
   })
 })

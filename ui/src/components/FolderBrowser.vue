@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 
-import { listFolders } from '../api'
+import { listFolders, resolveFolder } from '../api'
 import type { FolderList } from '../types'
 
 const emit = defineEmits<{ analyse: [path: string] }>()
@@ -28,12 +28,38 @@ async function open(path: string) {
   }
 }
 
+const pasted = ref('')
+const pasteError = ref<string | null>(null)
+async function openPasted() {
+  if (!pasted.value.trim()) return
+  pasteError.value = null
+  try {
+    const { path } = await resolveFolder(pasted.value)
+    pasted.value = ''
+    await open(path)
+  } catch (e) {
+    pasteError.value = e instanceof Error ? e.message.replace(/^\d+: /, '') : String(e)
+  }
+}
+
 onMounted(() => open(''))
 </script>
 
 <template>
   <section class="browser" aria-labelledby="browser-title">
     <h2 id="browser-title">Wybierz folder z sesji</h2>
+    <form class="paste" @submit.prevent="openPasted">
+      <input
+        v-model="pasted"
+        type="text"
+        aria-label="Wklej ścieżkę folderu"
+        placeholder="Wklej ścieżkę z Findera (Option + prawy przycisk → Kopiuj jako ścieżkę)"
+        @keydown.enter.prevent="openPasted"
+      />
+      <button type="submit">Otwórz</button>
+    </form>
+    <p v-if="pasteError" class="error" role="alert">{{ pasteError }}</p>
+
     <nav class="crumbs" aria-label="Ścieżka">
       <button @click="open('')">Zdjęcia</button>
       <template v-for="c in crumbs" :key="c.path">
@@ -84,6 +110,21 @@ h2 {
 .loading {
   color: var(--muted);
   margin: 8px 0;
+}
+.paste {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.paste input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
 }
 .crumbs {
   display: flex;
