@@ -42,7 +42,12 @@ async function openPasted() {
   }
 }
 
-onMounted(() => open(''))
+onMounted(async () => {
+  await open('')
+  // A single top folder (the home folder in compose): no point stopping at it.
+  const only = list.value?.path === '' && list.value.folders.length === 1 ? list.value.folders[0] : null
+  if (only) await open(only.path)
+})
 </script>
 
 <template>

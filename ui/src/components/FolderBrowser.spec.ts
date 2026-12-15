@@ -69,4 +69,12 @@ describe('FolderBrowser', () => {
     await flushPromises()
     expect(w.text()).toContain('nie ma takiego folderu')
   })
+
+  it('opens the only top folder at once (the home folder)', async () => {
+    const { default: FolderBrowser } = await import('./FolderBrowser.vue')
+    mount(FolderBrowser)
+    answer({ path: '', folders: [{ name: 'Mac', path: 'Mac', photos: 0, complete: false }] })
+    await flushPromises()
+    expect(listFolders).toHaveBeenLastCalledWith('Mac')
+  })
 })
