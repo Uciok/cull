@@ -36,7 +36,7 @@ from cull.export import JobNotDone, export_job
 from cull.jobs import create_job, effective_label
 from cull.logs import get_logger
 from cull.models import Label
-from cull.paths import InvalidJobPath, JobFolderNotFound, resolve_job_path
+from cull.paths import InvalidJobPath, JobFolderNotFound, from_host, resolve_job_path
 from cull.pipeline import count_photos
 from cull.worker.actors import prepare_job
 
@@ -147,6 +147,21 @@ def create_app(deps: Deps, cfg: Config) -> FastAPI:
     app = FastAPI(title="cull", description="Local photo culling: jobs, photos, decisions.")
     install_metrics(app, deps)
     install_descriptions(app, deps)
+
+    @app.get("/folders/resolve")
+    def resolve_folder(host_path: str) -> dict[str, str]:
+        """A folder path pasted from Finder, as a path for /folders and POST /jobs."""
+        roots = deps.settings.host_roots
+        if not roots:
+            raise HTTPException(status.HTTP_409_CONFLICT, "wklejanie ścieżki nie jest tu dostępne")
+        try:
+            rel = from_host(host_path, roots)
+            resolve_job_path(deps.settings.photos_root, rel)
+        except InvalidJobPath as e:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
+        except JobFolderNotFound as e:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "nie ma takiego folderu") from e
+        return {"path": rel}
 
     @app.get("/folders")
     def get_folders(path: str = "") -> FolderList:

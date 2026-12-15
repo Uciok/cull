@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -318,3 +319,22 @@ def test_export_disabled_writes_nothing(env: Env, tmp_path: Path) -> None:
     with env.sessions() as s:
         job = s.get(Job, job_id)
         assert job is not None and job.reviewed_at is None
+
+
+def test_pasted_path_opens_the_folder(env: Env, tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    _touch(env.root / "Mac" / "Desktop" / "Sesja" / "a.jpg")
+    settings = replace(env.deps.settings, host_roots={"Mac": Path("/Users/me")})
+    with TestClient(create_app(replace(env.deps, settings=settings), Config())) as client:
+
+        def resolve(pasted: str) -> tuple[int, Any]:
+            r = client.get("/folders/resolve", params={"host_path": pasted})
+            return r.status_code, r.json()
+
+        assert resolve("'/Users/me/Desktop/Sesja'") == (200, {"path": "Mac/Desktop/Sesja"})
+        code, body = resolve("/Users/me/Desktop/Nope")
+        assert code == 404 and "nie ma takiego folderu" in body["detail"]
+        code, body = resolve("/etc/passwd")
+        assert code == 400 and "Mac" in body["detail"]
+    assert env.client.get("/folders/resolve", params={"host_path": "/x"}).status_code == 409
