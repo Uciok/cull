@@ -83,8 +83,8 @@ onMounted(() => open(''))
         <button class="open" @click="open(f.path)">{{ f.name }}</button>
         <span
           class="count num"
-          :title="f.complete ? undefined : 'Folder ma bardzo dużo plików: policzono tylko część'"
-          >{{ f.photos }}{{ f.complete ? '' : '+' }} zdj.</span
+          :title="f.complete ? undefined : 'Folder jest duży: policzono tylko część. Analiza obejmie wszystkie zdjęcia.'"
+          >{{ f.complete ? f.photos : f.photos ? `${f.photos}+` : '?' }} zdj.</span
         >
         <button v-if="f.photos || !f.complete" class="analyse" @click="emit('analyse', f.path)">
           Analizuj

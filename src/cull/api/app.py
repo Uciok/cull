@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -43,6 +44,9 @@ from cull.worker.actors import prepare_job
 MAX_PAGE = 500
 # Files looked at per folder when counting photos for the list (about 1.5 s through Docker).
 FOLDER_SCAN_LIMIT = 10_000
+# Time for counting all folders of one listing; the rest show an unknown count.
+FOLDER_LIST_BUDGET_S = 1.5
+FOLDER_BUDGET_S = 0.25  # one huge folder (~/Library) must not use up the rest's time
 
 log = get_logger("cull.api")
 
@@ -133,12 +137,17 @@ def list_folders(root: Path, rel: str) -> FolderList:
         ),
         key=lambda d: d.name,
     )
+    deadline = time.monotonic() + FOLDER_LIST_BUDGET_S
     return FolderList(
         path=folder.relative_to(base).as_posix() if folder != base else "",
         folders=[
             FolderOut(name=d.name, path=d.relative_to(base).as_posix(), photos=n, complete=done)
             for d in subdirs
-            for n, done in [count_photos(d, FOLDER_SCAN_LIMIT)]
+            for n, done in [
+                count_photos(
+                    d, FOLDER_SCAN_LIMIT, min(deadline, time.monotonic() + FOLDER_BUDGET_S)
+                )
+            ]
         ],
     )
 

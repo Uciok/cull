@@ -195,6 +195,16 @@ def test_folders_nested_and_validation(env: Env) -> None:
     assert env.client.get("/folders", params={"path": "nope"}).status_code == 404
 
 
+def test_folder_list_has_a_time_budget(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A home folder with a huge Library must not hold the list for seconds."""
+    from cull.api import app as api_app
+
+    monkeypatch.setattr(api_app, "FOLDER_LIST_BUDGET_S", 0.0)
+    _touch(env.root / "A" / "a.jpg")
+    (folder,) = env.client.get("/folders").json()["folders"]
+    assert (folder["name"], folder["complete"]) == ("A", False)
+
+
 def test_symlinked_folders_are_not_listed(env: Env) -> None:
     """/Volumes/Macintosh HD points at the whole disk: it must not appear (or be walked)."""
     _touch(env.root / "Real" / "a.jpg")

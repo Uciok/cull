@@ -46,6 +46,7 @@ describe('FolderBrowser', () => {
     const rows = w.findAll('li').map((li) => li.text())
     expect(rows[0]).toContain('12 zdj.')
     expect(rows[1]).toContain('21+ zdj.')
+    expect(rows[3]).toContain('? zdj.')
     expect(rows.map((r) => r.includes('Analizuj'))).toEqual([true, true, false, true])
   })
 

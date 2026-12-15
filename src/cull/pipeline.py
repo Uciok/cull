@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -40,15 +41,18 @@ def discover(root: Path, exclude: Path | None) -> list[Path]:
     )
 
 
-def count_photos(root: Path, limit: int) -> tuple[int, bool]:
+def count_photos(root: Path, limit: int, deadline: float | None = None) -> tuple[int, bool]:
     """How many photos `discover` would find, looking at no more than `limit` files.
 
     For the folder list: a folder of code with 180k files must not hold it up. Returns
     (count, complete); an incomplete count is a lower bound. Hidden folders are never entered.
+    `deadline` (time.monotonic) also stops it: a listing must stay quick.
     """
     exts = RAW_EXT | JPG_EXT
     seen = count = 0
     for _folder, dirs, files in os.walk(root):
+        if deadline is not None and time.monotonic() > deadline:
+            return count, False
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         names = [f for f in files if not f.startswith(".")]
         seen += len(names)
