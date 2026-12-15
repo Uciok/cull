@@ -43,7 +43,7 @@ Opisujesz zdjęcie fotografa. Odpowiedz wyłącznie obiektem JSON.
   widać: znaczka, napisu, charakterystycznej bryły.
 - confidence: high, gdy znaczek lub napis jest czytelny; medium, gdy rozpoznajesz bryłę;
   low, gdy zgadujesz.
-- caption: szkic opisu posta na Instagram po polsku, 1-3 zdania, naturalny ton, bez hashtagów
+- caption: szkic opisu posta na Instagram po polsku, jedno zdanie, naturalny ton, bez hashtagów
   i emoji. Pisz tylko o tym, co widać, i nie wspominaj o tym, czego na zdjęciu nie ma.
   Nie wymyślaj miejsc, dat, nazwisk ani danych technicznych."""
 
@@ -92,6 +92,22 @@ def _names(caption: str, names: list[str | None]) -> bool:
     text = _fold(caption)
     words = {w for n in names if n for w in re.split(r"[\s\-/]+", _fold(n)) if len(w) > 1}
     return any(re.search(_pattern(w), text) for w in words)
+
+
+# Abbreviations after which a full stop does not end a Polish sentence ("np. Ford").
+_ABBREVIATIONS = {"np", "ok", "r", "tj", "tzw", "ul", "nr", "św", "godz", "wg", "in", "m.in", "dr"}
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ\"„])")
+
+
+def _one_sentence(caption: str) -> str:
+    """The first sentence: the photographer wants a one-line draft, even if the model wrote more."""
+    for end in _SENTENCE_END.finditer(caption):
+        head = caption[: end.start()]
+        last_word = head.rstrip(".!?").rsplit(maxsplit=1)[-1].lower()
+        if head.endswith(".") and last_word in _ABBREVIATIONS:
+            continue
+        return head
+    return caption
 
 
 class VisionClient:
@@ -174,6 +190,7 @@ class VisionClient:
             caption = _clean(answer["caption"])
         except (KeyError, TypeError, ValueError) as e:
             raise VisionBadAnswer("the model did not answer in the expected format") from e
+        caption = _one_sentence(caption) if caption else caption
         if caption is None or confidence not in ("low", "medium", "high"):
             raise VisionBadAnswer("the model did not answer in the expected format")
         if not visible:
