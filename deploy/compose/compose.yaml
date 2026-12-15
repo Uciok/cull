@@ -15,7 +15,7 @@ x-app: &app
     CULL_S3_ENDPOINT: http://seaweedfs:8333
     CULL_S3_BUCKET: cull
     CULL_STUCK_AFTER_MINUTES: ${CULL_STUCK_AFTER_MINUTES:-10}
-    # Turns a path pasted from Finder into a path under /photos (README, "Choosing a folder").
+    # Turns a path pasted from Finder into a path under /photos (README, "Review in the browser").
     CULL_HOST_ROOTS: "Mac=${HOME}"
     # Photo descriptions (M7): empty model = off. Ollama runs natively on the Mac.
     CULL_VISION_MODEL: ${CULL_VISION_MODEL:-}

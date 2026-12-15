@@ -1,6 +1,6 @@
 # Any folder: the whole home folder and external disks, plus a pasted path
 
-Status: approved by user in conversation · 2026-12-15
+Status: approved by user in conversation · 2026-12-15 · external disks dropped, see the end
 
 ## Intent
 The photographer wanted a system folder dialog. A browser cannot give cull the path of a chosen

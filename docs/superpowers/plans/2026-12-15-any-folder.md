@@ -1,5 +1,8 @@
 # Any folder Implementation Plan
 
+> **Superseded in part:** external disks (`Dyski`, `/Volumes`) were dropped after the live
+> check; see the design's last section and ADR 0008's amendment.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** Analyse any folder in the home folder or on a connected disk, and open one by pasting

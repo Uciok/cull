@@ -24,3 +24,20 @@ services could not write anything there.
   under `/export`) rather than by the filesystem. Tests pin that a foreign `.xmp` is left byte
   for byte. The worker keeps the filesystem-level guarantee.
 - Re-exporting after a late correction needs a manual delete; accepted to keep the rule absolute.
+
+## Amendment · 2026-12-15: the whole home folder
+
+cull now mounts the photographer's home folder (`/photos/Mac` read-only, `/export/Mac`
+writable for the api), so any session can be chosen or pasted from Finder. This makes the
+writable area much larger, so the code guarantee is tightened:
+- **No folders are created.** Export writes only into a photo's existing folder. A session
+  renamed after the analysis reports "the folder no longer exists" instead of reappearing with
+  only sidecars.
+- **No links are followed.** If a folder of the job resolves outside the job's folder (swapped
+  for a symlink), its photos are reported as failed.
+- **The home folder is never one session.** A job on `Mac` itself is refused, `~/Library` is not
+  listed, and app packages (`.photoslibrary`, `.lrdata` and others) are never walked or analysed.
+- **Only local host names are answered** (`cull.api.hosts`). A web page using DNS rebinding cannot
+  read folder names or previews from the home folder.
+- External disks (`/Volumes`) are deliberately not mounted: Docker Desktop's VM kept a disk busy
+  after reading it, so it could not be ejected safely.
